@@ -242,18 +242,21 @@ class PortfolioNotifier extends Notifier<PortfolioState> {
             spreadsheetId: cachedSheetId,
             records: cachedRecords,
           );
-          // 2. Quietly sync fresh data in the background if silent auth is available.
-          await resumeAndSync();
           return;
         }
       }
     } catch (_) {}
   }
 
-  /// Silently renews the Google session/token and refreshes sheet data when
-  /// resuming from background/idle, without blanking cached data or forcing login.
+  /// Silently syncs sheet data when resuming from background/idle ONLY if an
+  /// active in-memory Google session already exists (never pops up account picker).
   Future<void> resumeAndSync() async {
-    if (!state.isSignedIn || state.isDemoMode || _isSyncing) return;
+    if (!state.isSignedIn ||
+        state.isDemoMode ||
+        _isSyncing ||
+        !_sheetsService.isSignedIn) {
+      return;
+    }
     final now = DateTime.now();
     if (_lastSyncAttempt != null &&
         now.difference(_lastSyncAttempt!).inSeconds < 30) {
