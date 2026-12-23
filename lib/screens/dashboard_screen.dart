@@ -21,6 +21,7 @@ class DashboardScreen extends ConsumerStatefulWidget {
 class _DashboardScreenState extends ConsumerState<DashboardScreen>
     with WidgetsBindingObserver {
   int _selectedIndex = 0;
+  bool _wasPaused = false;
 
   @override
   void initState() {
@@ -36,7 +37,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    if (state == AppLifecycleState.paused) {
+      _wasPaused = true;
+    } else if (state == AppLifecycleState.resumed && _wasPaused) {
+      _wasPaused = false;
       ref.read(portfolioProvider.notifier).resumeAndSync();
     }
   }

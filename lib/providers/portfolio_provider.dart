@@ -179,6 +179,8 @@ class PortfolioState {
 
 class PortfolioNotifier extends Notifier<PortfolioState> {
   final GoogleSheetsService _sheetsService = GoogleSheetsService();
+  bool _isSyncing = false;
+  DateTime? _lastSyncAttempt;
 
   @override
   PortfolioState build() {
@@ -251,7 +253,14 @@ class PortfolioNotifier extends Notifier<PortfolioState> {
   /// Silently renews the Google session/token and refreshes sheet data when
   /// resuming from background/idle, without blanking cached data or forcing login.
   Future<void> resumeAndSync() async {
-    if (!state.isSignedIn || state.isDemoMode) return;
+    if (!state.isSignedIn || state.isDemoMode || _isSyncing) return;
+    final now = DateTime.now();
+    if (_lastSyncAttempt != null &&
+        now.difference(_lastSyncAttempt!).inSeconds < 30) {
+      return;
+    }
+    _isSyncing = true;
+    _lastSyncAttempt = now;
     try {
       final account = await _sheetsService.trySilentSignIn();
       if (account == null) return;
@@ -275,6 +284,8 @@ class PortfolioNotifier extends Notifier<PortfolioState> {
       );
     } catch (_) {
       // Keep existing cached data intact on transient/offline errors.
+    } finally {
+      _isSyncing = false;
     }
   }
 

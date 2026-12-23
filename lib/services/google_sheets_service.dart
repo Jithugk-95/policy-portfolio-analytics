@@ -44,6 +44,7 @@ class GoogleSheetsService {
   }
 
   Future<GoogleSignInAccount?> trySilentSignIn() async {
+    if (_currentUser != null) return _currentUser;
     await _ensureInitialized();
     final future = GoogleSignIn.instance.attemptLightweightAuthentication();
     if (future == null) return null;
