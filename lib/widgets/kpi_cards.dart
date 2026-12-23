@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../models/policy_record.dart';
+import '../theme/app_theme.dart';
 
 class KpiCards extends StatelessWidget {
   final PortfolioSummary summary;
@@ -17,6 +18,7 @@ class KpiCards extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final currency = NumberFormat.compactCurrency(
       locale: 'en_IN',
       symbol: '₹',
@@ -34,37 +36,37 @@ class KpiCards extends StatelessWidget {
         title: 'Total Policies (Unique)',
         value: '${summary.uniquePolicies}',
         icon: Icons.verified_outlined,
-        color: Colors.green.shade700,
+        color: isDark ? AppTheme.successDark : AppTheme.success,
       ),
       _KpiItem(
         title: 'Total Premium (Unique)',
         value: currency.format(summary.uniqueTotalPremium),
         icon: Icons.payments_outlined,
-        color: Colors.indigo.shade700,
+        color: isDark ? AppTheme.infoDark : AppTheme.info,
       ),
       _KpiItem(
         title: 'Follow-up Required',
         value: '${summary.followUpRequired}',
         icon: Icons.person_search_outlined,
-        color: Colors.purple.shade700,
+        color: Theme.of(context).colorScheme.tertiary,
       ),
       _KpiItem(
         title: 'Due This/Next Month',
         value: '${summary.dueThisOrNextMonth}',
         icon: Icons.event_available_outlined,
-        color: Colors.teal.shade700,
+        color: isDark ? AppTheme.infoDark : AppTheme.info,
       ),
       _KpiItem(
         title: 'Past Due Month',
         value: '${summary.pastDueMonth}',
         icon: Icons.warning_amber_outlined,
-        color: Colors.orange.shade800,
+        color: isDark ? AppTheme.warningDark : AppTheme.warning,
       ),
       _KpiItem(
         title: 'Missing FUP',
         value: '${summary.missingFup}',
         icon: Icons.event_busy_outlined,
-        color: Colors.red.shade700,
+        color: isDark ? AppTheme.dangerDark : AppTheme.danger,
       ),
     ];
 

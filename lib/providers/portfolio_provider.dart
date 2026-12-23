@@ -240,10 +240,42 @@ class PortfolioNotifier extends Notifier<PortfolioState> {
             spreadsheetId: cachedSheetId,
             records: cachedRecords,
           );
+          // 2. Quietly sync fresh data in the background if silent auth is available.
+          await resumeAndSync();
           return;
         }
       }
     } catch (_) {}
+  }
+
+  /// Silently renews the Google session/token and refreshes sheet data when
+  /// resuming from background/idle, without blanking cached data or forcing login.
+  Future<void> resumeAndSync() async {
+    if (!state.isSignedIn || state.isDemoMode) return;
+    try {
+      final account = await _sheetsService.trySilentSignIn();
+      if (account == null) return;
+      final sheetId =
+          state.spreadsheetId != null && state.spreadsheetId!.isNotEmpty
+              ? state.spreadsheetId!
+              : await _sheetsService.findOrCreatePortfolioSheet();
+      _sheetsService.setSpreadsheetId(sheetId);
+      final records = await _sheetsService.fetchPolicies();
+      await _saveSessionCache(
+        email: account.email,
+        spreadsheetId: sheetId,
+        records: records,
+      );
+      state = state.copyWith(
+        isLoading: false,
+        userEmail: account.email,
+        spreadsheetId: sheetId,
+        records: records,
+        clearError: true,
+      );
+    } catch (_) {
+      // Keep existing cached data intact on transient/offline errors.
+    }
   }
 
   Future<void> signInWithGoogle() async {
@@ -308,6 +340,13 @@ class PortfolioNotifier extends Notifier<PortfolioState> {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final records = await _sheetsService.fetchPolicies();
+      if (state.userEmail != null && state.spreadsheetId != null) {
+        await _saveSessionCache(
+          email: state.userEmail!,
+          spreadsheetId: state.spreadsheetId!,
+          records: records,
+        );
+      }
       state = state.copyWith(isLoading: false, records: records);
     } catch (e) {
       state = state.copyWith(isLoading: false, error: 'Refresh failed: $e');

@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../models/policy_record.dart';
 import '../providers/portfolio_provider.dart';
+import '../providers/theme_provider.dart';
 import '../services/export_service.dart';
 import '../widgets/import_mapping_dialog.dart';
 import '../widgets/kpi_cards.dart';
@@ -17,8 +18,28 @@ class DashboardScreen extends ConsumerStatefulWidget {
   ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+class _DashboardScreenState extends ConsumerState<DashboardScreen>
+    with WidgetsBindingObserver {
   int _selectedIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.read(portfolioProvider.notifier).resumeAndSync();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -163,11 +184,14 @@ class _OverviewTab extends ConsumerWidget {
       decimalDigits: 0,
     );
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    return RefreshIndicator(
+      onRefresh: () => ref.read(portfolioProvider.notifier).refresh(),
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
           KpiCards(
             summary: summary,
             onFollowUpTap: _scrollToFollowUps,
@@ -226,6 +250,7 @@ class _OverviewTab extends ConsumerWidget {
             ),
           ],
         ],
+      ),
       ),
     );
   }
@@ -401,16 +426,19 @@ class _PoliciesTabState extends ConsumerState<_PoliciesTab> {
           ),
           const SizedBox(height: 12),
           Expanded(
-            child: Card(
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: BorderSide(
-                  color: Theme.of(context).colorScheme.outlineVariant,
+            child: RefreshIndicator(
+              onRefresh: notifier.refresh,
+              child: Card(
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                  ),
                 ),
-              ),
-              child: SingleChildScrollView(
-                child: PaginatedDataTable(
+                child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  child: PaginatedDataTable(
                   key: _tableKey,
                   columnSpacing: 18,
                   horizontalMargin: 16,
@@ -521,6 +549,7 @@ class _PoliciesTabState extends ConsumerState<_PoliciesTab> {
                   ),
                 ),
               ),
+            ),
             ),
           ),
         ],
@@ -734,32 +763,68 @@ class _SettingsTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final notifier = ref.read(portfolioProvider.notifier);
+    final themeMode = ref.watch(themeProvider);
+    final themeNotifier = ref.read(themeProvider.notifier);
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: BorderSide(
-              color: Theme.of(context).colorScheme.outlineVariant,
+    return RefreshIndicator(
+      onRefresh: notifier.refresh,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
             ),
-          ),
-          child: Column(
-            children: [
-              ListTile(
-                leading: const Icon(Icons.account_circle_outlined),
-                title: const Text('Account'),
-                subtitle: Text(state.userEmail ?? 'Not signed in'),
-              ),
-              const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.table_view_outlined),
-                title: const Text('Connected Google Sheet ID'),
-                subtitle: Text(state.spreadsheetId ?? 'None'),
-              ),
-              const Divider(height: 1),
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.account_circle_outlined),
+                  title: const Text('Account'),
+                  subtitle: Text(state.userEmail ?? 'Not signed in'),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.table_view_outlined),
+                  title: const Text('Connected Google Sheet ID'),
+                  subtitle: Text(state.spreadsheetId ?? 'None'),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.brightness_6_outlined),
+                  title: const Text('Theme'),
+                  subtitle: Text(switch (themeMode) {
+                    ThemeMode.light => 'Light',
+                    ThemeMode.dark => 'Dark',
+                    ThemeMode.system => 'System default',
+                  }),
+                  trailing: DropdownButton<ThemeMode>(
+                    value: themeMode,
+                    underline: const SizedBox.shrink(),
+                    items: const [
+                      DropdownMenuItem(
+                        value: ThemeMode.system,
+                        child: Text('System default'),
+                      ),
+                      DropdownMenuItem(
+                        value: ThemeMode.light,
+                        child: Text('Light'),
+                      ),
+                      DropdownMenuItem(
+                        value: ThemeMode.dark,
+                        child: Text('Dark'),
+                      ),
+                    ],
+                    onChanged: (mode) {
+                      if (mode != null) themeNotifier.setThemeMode(mode);
+                    },
+                  ),
+                ),
+                const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.link),
                 title: const Text('Link Spreadsheet'),
@@ -789,7 +854,8 @@ class _SettingsTab extends ConsumerWidget {
             ],
           ),
         ),
-      ],
+        ],
+      ),
     );
   }
 

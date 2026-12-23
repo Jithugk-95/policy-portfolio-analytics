@@ -61,23 +61,49 @@ class GoogleSheetsService {
   }
 
   Future<({sheets.SheetsApi sheetsApi, drive.DriveApi driveApi})>
-      _getApis() async {
+      _getApis({bool forceRefresh = false}) async {
     var account = _currentUser;
-    if (account == null) {
-      account = await trySilentSignIn() ?? await signIn();
+    if (account == null || forceRefresh) {
+      account = await trySilentSignIn();
+      if (account == null && !forceRefresh) {
+        account = await signIn();
+      }
       if (account == null) {
         throw StateError('User is not signed in to Google.');
       }
+      _currentUser = account;
     }
 
-    final auth =
-        await account.authorizationClient.authorizationForScopes(scopes) ??
-            await account.authorizationClient.authorizeScopes(scopes);
+    final auth = (!forceRefresh
+            ? await account.authorizationClient.authorizationForScopes(scopes)
+            : null) ??
+        await account.authorizationClient.authorizeScopes(scopes);
     final client = auth.authClient(scopes: scopes);
     return (
       sheetsApi: sheets.SheetsApi(client),
       driveApi: drive.DriveApi(client),
     );
+  }
+
+  Future<T> _withAuthRetry<T>(
+    Future<T> Function(({sheets.SheetsApi sheetsApi, drive.DriveApi driveApi}))
+        action,
+  ) async {
+    try {
+      final apis = await _getApis();
+      return await action(apis);
+    } catch (e) {
+      final msg = e.toString().toLowerCase();
+      if (msg.contains('401') ||
+          msg.contains('unauthorized') ||
+          msg.contains('invalid_token') ||
+          msg.contains('expired')) {
+        _currentUser = null;
+        final apis = await _getApis(forceRefresh: true);
+        return await action(apis);
+      }
+      rethrow;
+    }
   }
 
   /// Finds an existing "Policy Portfolio Master" spreadsheet in the user's Drive.
@@ -134,23 +160,23 @@ class GoogleSheetsService {
 
   Future<List<PolicyRecord>> fetchPolicies() async {
     final id = _spreadsheetId ?? await findOrCreatePortfolioSheet();
-    final apis = await _getApis();
+    return _withAuthRetry((apis) async {
+      final response = await apis.sheetsApi.spreadsheets.values.get(
+        id,
+        '$worksheetTitle!A2:N',
+      );
 
-    final response = await apis.sheetsApi.spreadsheets.values.get(
-      id,
-      '$worksheetTitle!A2:N',
-    );
-
-    final rows = response.values ?? [];
-    final records = <PolicyRecord>[];
-    for (var i = 0; i < rows.length; i++) {
-      final row = rows[i];
-      if (row.every((c) => c == null || c.toString().trim().isEmpty)) {
-        continue;
+      final rows = response.values ?? [];
+      final records = <PolicyRecord>[];
+      for (var i = 0; i < rows.length; i++) {
+        final row = rows[i];
+        if (row.every((c) => c == null || c.toString().trim().isEmpty)) {
+          continue;
+        }
+        records.add(PolicyRecord.fromSheetRow(row, rowIndex: i + 2));
       }
-      records.add(PolicyRecord.fromSheetRow(row, rowIndex: i + 2));
-    }
-    return records;
+      return records;
+    });
   }
 
   Future<void> addPolicy(PolicyRecord record) async {
