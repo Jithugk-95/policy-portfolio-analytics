@@ -374,7 +374,7 @@ packages:
     source: hosted
     version: "19.0.0"
   googleapis_auth:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: googleapis_auth
       sha256: "2456534364fe2be73edb694a550daed1d29e9b88ebba2dae05e196c96db1e691"
@@ -390,7 +390,7 @@ packages:
     source: hosted
     version: "2.0.2"
   http:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: http
       sha256: "79f17b885a65319586e991fd2a5adaf1cb5d42e2a5c284ed9eb214fb7fa0346c"

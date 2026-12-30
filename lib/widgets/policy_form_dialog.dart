@@ -48,7 +48,13 @@ class _PolicyFormDialogState extends State<PolicyFormDialog> {
   late String _mode;
   late String _status;
 
-  static const _modes = ['Yearly', 'Half-Yearly', 'Quarterly', 'Monthly', 'Single'];
+  static const _modes = [
+    'Yearly',
+    'Half-Yearly',
+    'Quarterly',
+    'Monthly',
+    'Single',
+  ];
   static const _statuses = [
     'Follow-up',
     'In Force',
@@ -74,7 +80,9 @@ class _PolicyFormDialogState extends State<PolicyFormDialog> {
     _ppt = TextEditingController(text: e?.ppt ?? '');
     final inFmt = NumberFormat('#,##,###', 'en_IN');
     _sumAssured = TextEditingController(
-      text: e != null && e.sumAssured > 0 ? inFmt.format(e.sumAssured.round()) : '',
+      text: e != null && e.sumAssured > 0
+          ? inFmt.format(e.sumAssured.round())
+          : '',
     );
     _premium = TextEditingController(
       text: e != null && e.premium > 0 ? inFmt.format(e.premium.round()) : '',
@@ -83,7 +91,9 @@ class _PolicyFormDialogState extends State<PolicyFormDialog> {
     _customTag = TextEditingController(text: e?.customTag ?? '');
     _lastPaid = TextEditingController(text: e?.lastPaid ?? '');
     _mode = _modes.contains(e?.mode) ? e!.mode : 'Yearly';
-    _status = _statuses.contains(e?.policyStatus) ? e!.policyStatus : 'Follow-up';
+    _status = _statuses.contains(e?.policyStatus)
+        ? e!.policyStatus
+        : 'Follow-up';
   }
 
   @override
@@ -139,7 +149,9 @@ class _PolicyFormDialogState extends State<PolicyFormDialog> {
                         controller: _policyNo,
                         maxLength: 20,
                         keyboardType: TextInputType.number,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
                         onChanged: (_) => setState(() {
                           if (!isEdit && _policyNo.text.trim().isEmpty) {
                             _status = 'Follow-up';
@@ -172,7 +184,9 @@ class _PolicyFormDialogState extends State<PolicyFormDialog> {
                     Expanded(
                       child: TextFormField(
                         controller: _planCode,
-                        decoration: const InputDecoration(labelText: 'Plan Code'),
+                        decoration: const InputDecoration(
+                          labelText: 'Plan Code',
+                        ),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -181,7 +195,9 @@ class _PolicyFormDialogState extends State<PolicyFormDialog> {
                         initialValue: _mode,
                         decoration: const InputDecoration(labelText: 'Mode'),
                         items: _modes
-                            .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                            .map(
+                              (m) => DropdownMenuItem(value: m, child: Text(m)),
+                            )
                             .toList(),
                         onChanged: (v) => setState(() => _mode = v ?? 'Yearly'),
                       ),
@@ -196,7 +212,9 @@ class _PolicyFormDialogState extends State<PolicyFormDialog> {
                         controller: _sumAssured,
                         keyboardType: TextInputType.number,
                         inputFormatters: [_IndianNumberFormatter()],
-                        decoration: const InputDecoration(labelText: 'Sum Assured (₹)'),
+                        decoration: const InputDecoration(
+                          labelText: 'Sum Assured (₹)',
+                        ),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -205,7 +223,9 @@ class _PolicyFormDialogState extends State<PolicyFormDialog> {
                         controller: _premium,
                         keyboardType: TextInputType.number,
                         inputFormatters: [_IndianNumberFormatter()],
-                        decoration: const InputDecoration(labelText: 'Premium (₹)'),
+                        decoration: const InputDecoration(
+                          labelText: 'Premium (₹)',
+                        ),
                       ),
                     ),
                   ],
@@ -232,7 +252,9 @@ class _PolicyFormDialogState extends State<PolicyFormDialog> {
                             : _status,
                         decoration: const InputDecoration(labelText: 'Status'),
                         items: _statuses
-                            .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                            .map(
+                              (s) => DropdownMenuItem(value: s, child: Text(s)),
+                            )
                             .toList(),
                         onChanged: (!isEdit && _policyNo.text.trim().isEmpty)
                             ? null
@@ -275,7 +297,9 @@ class _PolicyFormDialogState extends State<PolicyFormDialog> {
                     Expanded(
                       child: TextFormField(
                         controller: _policyTerm,
-                        decoration: const InputDecoration(labelText: 'Policy Term'),
+                        decoration: const InputDecoration(
+                          labelText: 'Policy Term',
+                        ),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -325,6 +349,10 @@ class _PolicyFormDialogState extends State<PolicyFormDialog> {
         FilledButton(
           onPressed: () {
             if (!_formKey.currentState!.validate()) return;
+            final isEdit = widget.existing != null;
+            final effectiveStatus = (!isEdit && _policyNo.text.trim().isEmpty)
+                ? 'Follow-up'
+                : _status;
             final record = PolicyRecord(
               rowIndex: widget.existing?.rowIndex,
               policyNo: _policyNo.text.trim(),
@@ -335,12 +363,22 @@ class _PolicyFormDialogState extends State<PolicyFormDialog> {
               policyTerm: _policyTerm.text.trim(),
               ppt: _ppt.text.trim(),
               mode: _mode,
-              sumAssured: double.tryParse(_sumAssured.text.replaceAll(',', '').trim()) ?? 0,
-              premium: double.tryParse(_premium.text.replaceAll(',', '').trim()) ?? 0,
+              sumAssured:
+                  double.tryParse(
+                    _sumAssured.text.replaceAll(',', '').trim(),
+                  ) ??
+                  0,
+              premium:
+                  double.tryParse(_premium.text.replaceAll(',', '').trim()) ??
+                  0,
               fup: _fup.text.trim(),
-              policyStatus: _status,
+              policyStatus: effectiveStatus,
               customTag: _customTag.text.trim(),
               lastPaid: _lastPaid.text.trim(),
+              paymentMonths: PolicyRecord.computePaymentMonths(
+                doc: _doc.text.trim(),
+                mode: _mode,
+              ),
             );
             Navigator.of(context).pop(record);
           },

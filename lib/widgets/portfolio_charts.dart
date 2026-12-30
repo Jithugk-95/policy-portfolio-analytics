@@ -171,6 +171,10 @@ class _CountBarCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final entries = counts.entries.toList();
     final compact = NumberFormat.compact(locale: 'en_IN');
+    final maxVal = entries.isEmpty
+        ? 1.0
+        : entries.map((e) => e.value).reduce((a, b) => a > b ? a : b).toDouble();
+    final maxY = (maxVal * 1.25).ceilToDouble();
 
     return Card(
       elevation: 0,
@@ -190,7 +194,7 @@ class _CountBarCard extends StatelessWidget {
                   .titleMedium
                   ?.copyWith(fontWeight: FontWeight.w600),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 24),
             if (entries.isEmpty)
               const SizedBox(
                 height: 200,
@@ -201,6 +205,25 @@ class _CountBarCard extends StatelessWidget {
                 height: 200,
                 child: BarChart(
                   BarChartData(
+                    maxY: maxY,
+                    barTouchData: BarTouchData(
+                      touchTooltipData: BarTouchTooltipData(
+                        getTooltipColor: (_) => Colors.transparent,
+                        tooltipPadding: EdgeInsets.zero,
+                        tooltipMargin: 4,
+                        fitInsideVertically: true,
+                        getTooltipItem: (group, groupIndex, rod, rodIndex) {
+                          return BarTooltipItem(
+                            rod.toY.toInt().toString(),
+                            TextStyle(
+                              color: Theme.of(context).colorScheme.onSurface,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
                     gridData: const FlGridData(show: false),
                     borderData: FlBorderData(show: false),
                     titlesData: FlTitlesData(

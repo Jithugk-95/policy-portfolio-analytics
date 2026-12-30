@@ -6,6 +6,7 @@ import 'package:policy_portfolio_dashboard/main.dart';
 void main() {
   testWidgets('App renders login screen', (WidgetTester tester) async {
     await tester.pumpWidget(const ProviderScope(child: PolicyPortfolioApp()));
-    expect(find.text('Policy Portfolio Analytics'), findsOneWidget);
+    expect(find.text('Policy Portfolio\nAnalytics'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsOneWidget);
   });
 }

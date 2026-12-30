@@ -27,46 +27,61 @@ class KpiCards extends StatelessWidget {
 
     final items = [
       _KpiItem(
-        title: 'Total Policy Records',
-        value: '${summary.totalRecords}',
-        icon: Icons.folder_copy_outlined,
-        color: Theme.of(context).colorScheme.primary,
-      ),
-      _KpiItem(
         title: 'Total Policies (Unique)',
         value: '${summary.uniquePolicies}',
-        icon: Icons.verified_outlined,
+        icon: Icons.layers_outlined,
         color: isDark ? AppTheme.successDark : AppTheme.success,
+        tint: isDark
+            ? const Color(0xFF064E3B).withValues(alpha: 0.45)
+            : const Color(0xFFECFDF5),
       ),
       _KpiItem(
         title: 'Total Premium (Unique)',
         value: currency.format(summary.uniqueTotalPremium),
-        icon: Icons.payments_outlined,
+        icon: Icons.monetization_on_outlined,
         color: isDark ? AppTheme.infoDark : AppTheme.info,
+        tint: isDark
+            ? const Color(0xFF3B0764).withValues(alpha: 0.35)
+            : const Color(0xFFF5F3FF),
+      ),
+      _KpiItem(
+        title: 'Due This/Next Month',
+        value: '${summary.dueThisOrNextMonth}',
+        icon: Icons.calendar_today_outlined,
+        color: isDark ? AppTheme.warningDark : AppTheme.warning,
+        tint: isDark
+            ? const Color(0xFF78350F).withValues(alpha: 0.35)
+            : const Color(0xFFFFFBEB),
+      ),
+      _KpiItem(
+        title: 'Past Due Month',
+        value: '${summary.pastDueMonth}',
+        icon: Icons.warning_amber_outlined,
+        color: isDark ? AppTheme.dangerDark : AppTheme.danger,
+        tint: isDark
+            ? const Color(0xFF7F1D1D).withValues(alpha: 0.35)
+            : const Color(0xFFFEF2F2),
+      ),
+      _KpiItem(
+        title: 'Total Policy Records',
+        value: '${summary.totalRecords}',
+        icon: Icons.folder_copy_outlined,
+        color: Theme.of(context).colorScheme.primary,
+        tint: Theme.of(context).colorScheme.surface,
       ),
       _KpiItem(
         title: 'Follow-up Required',
         value: '${summary.followUpRequired}',
         icon: Icons.person_search_outlined,
         color: Theme.of(context).colorScheme.tertiary,
-      ),
-      _KpiItem(
-        title: 'Due This/Next Month',
-        value: '${summary.dueThisOrNextMonth}',
-        icon: Icons.event_available_outlined,
-        color: isDark ? AppTheme.infoDark : AppTheme.info,
-      ),
-      _KpiItem(
-        title: 'Past Due Month',
-        value: '${summary.pastDueMonth}',
-        icon: Icons.warning_amber_outlined,
-        color: isDark ? AppTheme.warningDark : AppTheme.warning,
+        tint: Theme.of(context).colorScheme.surface,
       ),
       _KpiItem(
         title: 'Missing FUP',
         value: '${summary.missingFup}',
         icon: Icons.event_busy_outlined,
         color: isDark ? AppTheme.dangerDark : AppTheme.danger,
+        tint: Theme.of(context).colorScheme.surface,
       ),
     ];
 
@@ -76,8 +91,8 @@ class KpiCards extends StatelessWidget {
         final crossAxisCount = width >= 1100
             ? 4
             : width >= 700
-                ? 3
-                : 2;
+            ? 3
+            : 2;
 
         return GridView.builder(
           shrinkWrap: true,
@@ -85,9 +100,9 @@ class KpiCards extends StatelessWidget {
           itemCount: items.length,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: crossAxisCount,
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
-            childAspectRatio: width >= 700 ? 1.85 : 1.65,
+            crossAxisSpacing: 10,
+            mainAxisSpacing: 10,
+            childAspectRatio: width >= 700 ? 2.5 : 2.15,
           ),
           itemBuilder: (context, index) {
             final item = items[index];
@@ -97,6 +112,7 @@ class KpiCards extends StatelessWidget {
               _ => null,
             };
             return Card(
+              color: item.tint,
               elevation: 0,
               clipBehavior: Clip.antiAlias,
               shape: RoundedRectangleBorder(
@@ -108,30 +124,32 @@ class KpiCards extends StatelessWidget {
               child: InkWell(
                 onTap: onTap,
                 child: Padding(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
+                          Icon(item.icon, size: 18, color: item.color),
+                          const SizedBox(width: 6),
                           Expanded(
                             child: Text(
                               item.title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .labelMedium
+                              style: Theme.of(context).textTheme.labelMedium
                                   ?.copyWith(
                                     color: Theme.of(context)
                                         .colorScheme
                                         .onSurfaceVariant,
+                                    fontWeight: FontWeight.w600,
                                   ),
                             ),
                           ),
-                          Icon(item.icon, size: 18, color: item.color),
                         ],
                       ),
                       FittedBox(
@@ -139,10 +157,8 @@ class KpiCards extends StatelessWidget {
                         alignment: Alignment.centerLeft,
                         child: Text(
                           item.value,
-                          style: Theme.of(context)
-                              .textTheme
-                              .headlineSmall
-                              ?.copyWith(fontWeight: FontWeight.bold),
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(fontWeight: FontWeight.w800),
                         ),
                       ),
                     ],
@@ -162,11 +178,13 @@ class _KpiItem {
   final String value;
   final IconData icon;
   final Color color;
+  final Color tint;
 
   const _KpiItem({
     required this.title,
     required this.value,
     required this.icon,
     required this.color,
+    required this.tint,
   });
 }

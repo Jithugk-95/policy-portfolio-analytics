@@ -12,27 +12,36 @@ void main() {
   runApp(const ProviderScope(child: PolicyPortfolioApp()));
 }
 
-class PolicyPortfolioApp extends ConsumerWidget {
+class PolicyPortfolioApp extends ConsumerStatefulWidget {
   const PolicyPortfolioApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final isAuthenticated = ref.watch(
-      portfolioProvider.select((s) => s.isSignedIn || s.isDemoMode),
-    );
-    final themeMode = ref.watch(themeProvider);
+  ConsumerState<PolicyPortfolioApp> createState() => _PolicyPortfolioAppState();
+}
 
-    final router = GoRouter(
-      initialLocation: '/',
-      routes: [
-        GoRoute(
-          path: '/',
-          builder: (context, _) => isAuthenticated
-              ? const DashboardScreen()
-              : const LoginScreen(),
+class _PolicyPortfolioAppState extends ConsumerState<PolicyPortfolioApp> {
+  late final GoRouter _router = GoRouter(
+    initialLocation: '/',
+    routes: [
+      GoRoute(
+        path: '/',
+        builder: (context, _) => Consumer(
+          builder: (context, ref, _) {
+            final isAuthenticated = ref.watch(
+              portfolioProvider.select((s) => s.isSignedIn || s.isDemoMode),
+            );
+            return isAuthenticated
+                ? const DashboardScreen()
+                : const LoginScreen();
+          },
         ),
-      ],
-    );
+      ),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final themeMode = ref.watch(themeProvider);
 
     return MaterialApp.router(
       title: 'Policy Portfolio Analytics',
@@ -40,7 +49,7 @@ class PolicyPortfolioApp extends ConsumerWidget {
       themeMode: themeMode,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
-      routerConfig: router,
+      routerConfig: _router,
     );
   }
 }

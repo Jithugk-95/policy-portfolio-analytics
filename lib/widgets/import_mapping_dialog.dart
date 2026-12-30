@@ -29,9 +29,9 @@ class ImportMappingDialog extends StatefulWidget {
     if (files.isEmpty) return null;
 
     final file = files.first;
-    final bytes = !kIsWeb && file.path != null
-        ? await File(file.path!).readAsBytes()
-        : null;
+    final bytes = kIsWeb
+        ? await file.xFile.readAsBytes()
+        : (file.path != null ? await File(file.path!).readAsBytes() : null);
     if (bytes == null) return null;
 
     final ext = (file.extension ?? '').toLowerCase();
@@ -58,9 +58,7 @@ class ImportMappingDialog extends StatefulWidget {
           rows = sheet.rows
               .skip(1)
               .map(
-                (r) => r
-                    .map((c) => c?.value?.toString().trim() ?? '')
-                    .toList(),
+                (r) => r.map((c) => c?.value?.toString().trim() ?? '').toList(),
               )
               .where((r) => r.any((cell) => cell.isNotEmpty))
               .toList();
@@ -72,10 +70,8 @@ class ImportMappingDialog extends StatefulWidget {
 
     return showDialog<List<PolicyRecord>>(
       context: context,
-      builder: (_) => ImportMappingDialog(
-        uploadedHeaders: headers,
-        uploadedRows: rows,
-      ),
+      builder: (_) =>
+          ImportMappingDialog(uploadedHeaders: headers, uploadedRows: rows),
     );
   }
 
@@ -89,7 +85,12 @@ class _ImportMappingDialogState extends State<ImportMappingDialog> {
 
   static const _aliases = <int, List<String>>{
     0: ['policy number', 'policy no', 'policy_no', 'policyno'],
-    1: ['policyholder name', 'name of the policy holder', 'holder name', 'name'],
+    1: [
+      'policyholder name',
+      'name of the policy holder',
+      'holder name',
+      'name',
+    ],
     2: ['date of birth', 'dob'],
     3: ['doc', 'date of commencement', 'commencement date'],
     4: ['plan code', 'plan', 'plan (t)', 't'],
@@ -102,6 +103,7 @@ class _ImportMappingDialogState extends State<ImportMappingDialog> {
     11: ['policy status', 'status'],
     12: ['custom tag', 'tag', 'group tag'],
     13: ['last paid', 'last paid date'],
+    14: ['payment months', 'eligible months', 'payment month'],
   };
 
   @override
@@ -219,7 +221,9 @@ class _ImportMappingDialogState extends State<ImportMappingDialog> {
     final parsed = <PolicyRecord>[];
 
     for (final rawRow in widget.uploadedRows) {
-      final cells = List<String>.generate(PolicyRecord.sheetHeaders.length, (i) {
+      final cells = List<String>.generate(PolicyRecord.sheetHeaders.length, (
+        i,
+      ) {
         final colIdx = _mapping[i];
         if (colIdx < 0 || colIdx >= rawRow.length) return '';
         return rawRow[colIdx].trim();
@@ -285,8 +289,9 @@ class _ImportMappingDialogState extends State<ImportMappingDialog> {
           premium: r.premium > 0 ? r.premium : existing.premium,
           sumAssured: r.sumAssured > 0 ? r.sumAssured : existing.sumAssured,
           fup: r.fup.isNotEmpty ? r.fup : existing.fup,
-          policyStatus:
-              r.policyStatus.isNotEmpty ? r.policyStatus : existing.policyStatus,
+          policyStatus: r.policyStatus.isNotEmpty
+              ? r.policyStatus
+              : existing.policyStatus,
         );
       }
     }

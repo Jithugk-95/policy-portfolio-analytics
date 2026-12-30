@@ -16,6 +16,7 @@ class PolicyRecord {
   final String policyStatus;
   final String customTag;
   final String lastPaid;
+  final String paymentMonths;
 
   const PolicyRecord({
     this.rowIndex,
@@ -33,7 +34,23 @@ class PolicyRecord {
     this.policyStatus = 'Follow-up',
     this.customTag = '',
     this.lastPaid = '',
+    this.paymentMonths = '',
   });
+
+  static const List<String> monthKeys = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
 
   bool get isFollowUpPlaceholder =>
       holderName.trim().isNotEmpty && policyNo.trim().isEmpty;
@@ -53,6 +70,7 @@ class PolicyRecord {
     'Policy Status',
     'Custom Tag',
     'Last Paid',
+    'Payment Months',
   ];
 
   static const List<String> exportHeaders = [
@@ -69,58 +87,64 @@ class PolicyRecord {
   ];
 
   List<Object?> toExportRow() => [
-        policyNo.isEmpty ? '-' : policyNo,
-        holderName,
-        planCode,
-        mode,
-        sumAssured.toStringAsFixed(0),
-        premium.toStringAsFixed(0),
-        fup,
-        ppt,
-        policyStatus,
-        lastPaid,
-      ];
+    policyNo.isEmpty ? '-' : policyNo,
+    holderName,
+    planCode,
+    mode,
+    sumAssured.toStringAsFixed(0),
+    premium.toStringAsFixed(0),
+    fup,
+    ppt,
+    policyStatus,
+    lastPaid,
+  ];
 
   factory PolicyRecord.fromSheetRow(List<Object?> row, {int? rowIndex}) {
-    String cell(int i) => i < row.length && row[i] != null
-        ? row[i].toString().trim()
-        : '';
+    String cell(int i) =>
+        i < row.length && row[i] != null ? row[i].toString().trim() : '';
+
+    final doc = cell(3);
+    final mode = cell(7);
+    final storedMonths = cell(14);
+    final computed = PolicyRecord.computePaymentMonths(doc: doc, mode: mode);
 
     return PolicyRecord(
       rowIndex: rowIndex,
       policyNo: cell(0),
       holderName: cell(1),
       dob: cell(2),
-      doc: cell(3),
+      doc: doc,
       planCode: cell(4),
       policyTerm: cell(5),
       ppt: cell(6),
-      mode: cell(7),
+      mode: mode,
       sumAssured: _parseNum(cell(8)),
       premium: _parseNum(cell(9)),
       fup: cell(10),
       policyStatus: cell(11).isEmpty ? 'In Force' : cell(11),
       customTag: cell(12),
       lastPaid: cell(13),
+      paymentMonths: computed.isNotEmpty ? computed : storedMonths,
     );
   }
 
   List<Object?> toSheetRow() => [
-        policyNo,
-        holderName,
-        dob,
-        doc,
-        planCode,
-        policyTerm,
-        ppt,
-        mode,
-        sumAssured,
-        premium,
-        fup,
-        policyStatus,
-        customTag,
-        lastPaid,
-      ];
+    policyNo,
+    holderName,
+    dob,
+    doc,
+    planCode,
+    policyTerm,
+    ppt,
+    mode,
+    sumAssured,
+    premium,
+    fup,
+    policyStatus,
+    customTag,
+    lastPaid,
+    paymentMonths,
+  ];
 
   PolicyRecord copyWith({
     int? rowIndex,
@@ -138,6 +162,7 @@ class PolicyRecord {
     String? policyStatus,
     String? customTag,
     String? lastPaid,
+    String? paymentMonths,
   }) {
     return PolicyRecord(
       rowIndex: rowIndex ?? this.rowIndex,
@@ -155,7 +180,76 @@ class PolicyRecord {
       policyStatus: policyStatus ?? this.policyStatus,
       customTag: customTag ?? this.customTag,
       lastPaid: lastPaid ?? this.lastPaid,
+      paymentMonths: paymentMonths ?? this.paymentMonths,
     );
+  }
+
+  List<String> get paymentMonthList => paymentMonths
+      .split(',')
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+
+  bool isEligibleInMonth(String monthKey) =>
+      paymentMonthList.contains(monthKey);
+
+  static String _normalizeMode(String mode) {
+    final withoutParens = mode.replaceAll(RegExp(r'\([^)]*\)'), '');
+    return withoutParens
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[\s_-]+'), ' ')
+        .trim();
+  }
+
+  static int? _modeIntervalMonths(String mode) {
+    switch (_normalizeMode(mode)) {
+      case 'yearly':
+      case 'annual':
+      case 'annually':
+        return 12;
+      case 'half yearly':
+      case 'halfyearly':
+      case 'semi annual':
+      case 'semiannual':
+        return 6;
+      case 'quarterly':
+        return 3;
+      case 'monthly':
+        return 1;
+      case 'single':
+        return 0;
+      default:
+        return null;
+    }
+  }
+
+  static String computePaymentMonths({
+    required String doc,
+    required String mode,
+  }) {
+    final parsedDoc = _tryParseDate(doc);
+    if (parsedDoc == null) return '';
+
+    final interval = _modeIntervalMonths(mode);
+    if (interval == null) return '';
+
+    if (interval == 1) {
+      return monthKeys.join(', ');
+    }
+    if (interval == 12 || interval == 0) {
+      return monthKeys[parsedDoc.month - 1];
+    }
+
+    final startIdx = parsedDoc.month - 1;
+    final months = <String>[];
+    for (var offset = 0; offset < 12; offset += interval) {
+      final key = monthKeys[(startIdx + offset) % 12];
+      if (!months.contains(key)) {
+        months.add(key);
+      }
+    }
+    return months.join(', ');
   }
 
   /// Marks this policy as paid today and advances FUP to the next due date
@@ -164,13 +258,7 @@ class PolicyRecord {
     final now = DateTime.now();
     final todayStr =
         '${now.day.toString().padLeft(2, '0')}-${now.month.toString().padLeft(2, '0')}-${now.year}';
-    final monthsToAdd = switch (mode.trim().toLowerCase()) {
-      'yearly' => 12,
-      'half-yearly' || 'half yearly' => 6,
-      'quarterly' => 3,
-      'monthly' => 1,
-      _ => 0,
-    };
+    final monthsToAdd = _modeIntervalMonths(mode) ?? 0;
 
     var nextFup = fup;
     if (monthsToAdd > 0) {
@@ -213,40 +301,42 @@ class PolicyRecord {
   }
 
   Map<String, dynamic> toJson() => {
-        'rowIndex': rowIndex,
-        'policyNo': policyNo,
-        'holderName': holderName,
-        'dob': dob,
-        'doc': doc,
-        'planCode': planCode,
-        'policyTerm': policyTerm,
-        'ppt': ppt,
-        'mode': mode,
-        'sumAssured': sumAssured,
-        'premium': premium,
-        'fup': fup,
-        'policyStatus': policyStatus,
-        'customTag': customTag,
-        'lastPaid': lastPaid,
-      };
+    'rowIndex': rowIndex,
+    'policyNo': policyNo,
+    'holderName': holderName,
+    'dob': dob,
+    'doc': doc,
+    'planCode': planCode,
+    'policyTerm': policyTerm,
+    'ppt': ppt,
+    'mode': mode,
+    'sumAssured': sumAssured,
+    'premium': premium,
+    'fup': fup,
+    'policyStatus': policyStatus,
+    'customTag': customTag,
+    'lastPaid': lastPaid,
+    'paymentMonths': paymentMonths,
+  };
 
   factory PolicyRecord.fromJson(Map<String, dynamic> json) => PolicyRecord(
-        rowIndex: json['rowIndex'] as int?,
-        policyNo: (json['policyNo'] ?? '') as String,
-        holderName: (json['holderName'] ?? '') as String,
-        dob: (json['dob'] ?? '') as String,
-        doc: (json['doc'] ?? '') as String,
-        planCode: (json['planCode'] ?? '') as String,
-        policyTerm: (json['policyTerm'] ?? '') as String,
-        ppt: (json['ppt'] ?? '') as String,
-        mode: (json['mode'] ?? '') as String,
-        sumAssured: (json['sumAssured'] as num?)?.toDouble() ?? 0,
-        premium: (json['premium'] as num?)?.toDouble() ?? 0,
-        fup: (json['fup'] ?? '') as String,
-        policyStatus: (json['policyStatus'] ?? 'Follow-up') as String,
-        customTag: (json['customTag'] ?? '') as String,
-        lastPaid: (json['lastPaid'] ?? '') as String,
-      );
+    rowIndex: json['rowIndex'] as int?,
+    policyNo: (json['policyNo'] ?? '') as String,
+    holderName: (json['holderName'] ?? '') as String,
+    dob: (json['dob'] ?? '') as String,
+    doc: (json['doc'] ?? '') as String,
+    planCode: (json['planCode'] ?? '') as String,
+    policyTerm: (json['policyTerm'] ?? '') as String,
+    ppt: (json['ppt'] ?? '') as String,
+    mode: (json['mode'] ?? '') as String,
+    sumAssured: (json['sumAssured'] as num?)?.toDouble() ?? 0,
+    premium: (json['premium'] as num?)?.toDouble() ?? 0,
+    fup: (json['fup'] ?? '') as String,
+    policyStatus: (json['policyStatus'] ?? 'Follow-up') as String,
+    customTag: (json['customTag'] ?? '') as String,
+    lastPaid: (json['lastPaid'] ?? '') as String,
+    paymentMonths: (json['paymentMonths'] ?? '') as String,
+  );
 
   static double _parseNum(String raw) {
     final cleaned = raw.replaceAll(RegExp(r'[₹,\s]'), '');
@@ -325,8 +415,9 @@ class PortfolioSummary {
     }
 
     for (final r in records) {
-      final status =
-          r.policyStatus.trim().isEmpty ? 'Unknown' : r.policyStatus.trim();
+      final status = r.policyStatus.trim().isEmpty
+          ? 'Unknown'
+          : r.policyStatus.trim();
       statusMap[status] = (statusMap[status] ?? 0) + 1;
     }
 

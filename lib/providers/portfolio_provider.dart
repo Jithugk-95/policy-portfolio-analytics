@@ -13,6 +13,8 @@ class PortfolioState {
   final bool isDemoMode;
   final bool isSignedIn;
   final String? userEmail;
+  final String? userName;
+  final String? userPhotoUrl;
   final String? spreadsheetId;
   final String? error;
   final List<PolicyRecord> records;
@@ -22,14 +24,15 @@ class PortfolioState {
   final Set<String> statusFilter;
   final Set<String> modeFilter;
   final Set<String> tagFilter;
-  final bool followUpOnly;
-  final bool excludeFollowUps;
+  final bool showWithoutPolicyNo;
 
   const PortfolioState({
     this.isLoading = false,
     this.isDemoMode = false,
     this.isSignedIn = false,
     this.userEmail,
+    this.userName,
+    this.userPhotoUrl,
     this.spreadsheetId,
     this.error,
     this.records = const [],
@@ -39,8 +42,7 @@ class PortfolioState {
     this.statusFilter = const {},
     this.modeFilter = const {},
     this.tagFilter = const {},
-    this.followUpOnly = false,
-    this.excludeFollowUps = false,
+    this.showWithoutPolicyNo = false,
   });
 
   List<PolicyRecord> _filterExcluding({
@@ -52,8 +54,12 @@ class PortfolioState {
   }) {
     final q = searchQuery.trim().toLowerCase();
     return records.where((r) {
-      if (followUpOnly && !r.isFollowUpPlaceholder) return false;
-      if (excludeFollowUps && r.isFollowUpPlaceholder) return false;
+      final hasPolicyNo = r.policyNo.trim().isNotEmpty;
+      if (showWithoutPolicyNo) {
+        if (hasPolicyNo) return false;
+      } else {
+        if (!hasPolicyNo) return false;
+      }
       if (!excludeHolder &&
           holderFilter.isNotEmpty &&
           !holderFilter.any(
@@ -90,7 +96,8 @@ class PortfolioState {
         return false;
       }
       if (q.isNotEmpty) {
-        final match = r.holderName.toLowerCase().contains(q) ||
+        final match =
+            r.holderName.toLowerCase().contains(q) ||
             r.policyNo.toLowerCase().contains(q) ||
             r.customTag.toLowerCase().contains(q) ||
             r.planCode.toLowerCase().contains(q);
@@ -102,40 +109,45 @@ class PortfolioState {
 
   List<PolicyRecord> get filteredRecords => _filterExcluding();
 
-  List<String> get availableHolders => _filterExcluding(excludeHolder: true)
-      .map((r) => r.holderName.trim())
-      .where((s) => s.isNotEmpty)
-      .toSet()
-      .toList()
-    ..sort();
+  List<String> get availableHolders =>
+      _filterExcluding(excludeHolder: true)
+          .map((r) => r.holderName.trim())
+          .where((s) => s.isNotEmpty)
+          .toSet()
+          .toList()
+        ..sort();
 
-  List<String> get availablePlans => _filterExcluding(excludePlan: true)
-      .map((r) => r.planCode.trim())
-      .where((s) => s.isNotEmpty)
-      .toSet()
-      .toList()
-    ..sort();
+  List<String> get availablePlans =>
+      _filterExcluding(excludePlan: true)
+          .map((r) => r.planCode.trim())
+          .where((s) => s.isNotEmpty)
+          .toSet()
+          .toList()
+        ..sort();
 
-  List<String> get availableStatuses => _filterExcluding(excludeStatus: true)
-      .map((r) => r.policyStatus.trim())
-      .where((s) => s.isNotEmpty)
-      .toSet()
-      .toList()
-    ..sort();
+  List<String> get availableStatuses =>
+      _filterExcluding(excludeStatus: true)
+          .map((r) => r.policyStatus.trim())
+          .where((s) => s.isNotEmpty)
+          .toSet()
+          .toList()
+        ..sort();
 
-  List<String> get availableModes => _filterExcluding(excludeMode: true)
-      .map((r) => r.mode.trim())
-      .where((s) => s.isNotEmpty)
-      .toSet()
-      .toList()
-    ..sort();
+  List<String> get availableModes =>
+      _filterExcluding(excludeMode: true)
+          .map((r) => r.mode.trim())
+          .where((s) => s.isNotEmpty)
+          .toSet()
+          .toList()
+        ..sort();
 
-  List<String> get availableTags => _filterExcluding(excludeTag: true)
-      .map((r) => r.customTag.trim())
-      .where((s) => s.isNotEmpty)
-      .toSet()
-      .toList()
-    ..sort();
+  List<String> get availableTags =>
+      _filterExcluding(excludeTag: true)
+          .map((r) => r.customTag.trim())
+          .where((s) => s.isNotEmpty)
+          .toSet()
+          .toList()
+        ..sort();
 
   PortfolioSummary get summary => PortfolioSummary.fromRecords(records);
 
@@ -144,6 +156,8 @@ class PortfolioState {
     bool? isDemoMode,
     bool? isSignedIn,
     String? userEmail,
+    String? userName,
+    String? userPhotoUrl,
     String? spreadsheetId,
     String? error,
     bool clearError = false,
@@ -154,14 +168,15 @@ class PortfolioState {
     Set<String>? statusFilter,
     Set<String>? modeFilter,
     Set<String>? tagFilter,
-    bool? followUpOnly,
-    bool? excludeFollowUps,
+    bool? showWithoutPolicyNo,
   }) {
     return PortfolioState(
       isLoading: isLoading ?? this.isLoading,
       isDemoMode: isDemoMode ?? this.isDemoMode,
       isSignedIn: isSignedIn ?? this.isSignedIn,
       userEmail: userEmail ?? this.userEmail,
+      userName: userName ?? this.userName,
+      userPhotoUrl: userPhotoUrl ?? this.userPhotoUrl,
       spreadsheetId: spreadsheetId ?? this.spreadsheetId,
       error: clearError ? null : (error ?? this.error),
       records: records ?? this.records,
@@ -171,8 +186,7 @@ class PortfolioState {
       statusFilter: statusFilter ?? this.statusFilter,
       modeFilter: modeFilter ?? this.modeFilter,
       tagFilter: tagFilter ?? this.tagFilter,
-      followUpOnly: followUpOnly ?? this.followUpOnly,
-      excludeFollowUps: excludeFollowUps ?? this.excludeFollowUps,
+      showWithoutPolicyNo: showWithoutPolicyNo ?? this.showWithoutPolicyNo,
     );
   }
 }
@@ -196,6 +210,8 @@ class PortfolioNotifier extends Notifier<PortfolioState> {
 
   Future<void> _saveSessionCache({
     required String email,
+    String? name,
+    String? photoUrl,
     required String spreadsheetId,
     required List<PolicyRecord> records,
   }) async {
@@ -204,7 +220,11 @@ class PortfolioNotifier extends Notifier<PortfolioState> {
       if (f == null) return;
       final payload = jsonEncode({
         'email': email,
+        'name': name,
+        'photoUrl': photoUrl,
         'spreadsheetId': spreadsheetId,
+        'accessToken': _sheetsService.cachedAccessToken,
+        'tokenExpiry': _sheetsService.cachedTokenExpiry?.toIso8601String(),
         'records': records.map((r) => r.toJson()).toList(),
       });
       await f.writeAsString(payload, flush: true);
@@ -228,17 +248,27 @@ class PortfolioNotifier extends Notifier<PortfolioState> {
       if (f != null && await f.exists()) {
         final data = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
         final cachedEmail = data['email'] as String?;
+        final cachedName = data['name'] as String?;
+        final cachedPhoto = data['photoUrl'] as String?;
         final cachedSheetId = data['spreadsheetId'] as String?;
+        final cachedToken = data['accessToken'] as String?;
+        final cachedExpiryStr = data['tokenExpiry'] as String?;
+        final cachedExpiry = cachedExpiryStr != null
+            ? DateTime.tryParse(cachedExpiryStr)
+            : null;
         final cachedRecords = ((data['records'] as List?) ?? [])
             .map((e) => PolicyRecord.fromJson(e as Map<String, dynamic>))
             .toList();
         if (cachedEmail != null && cachedSheetId != null) {
           _sheetsService.setSpreadsheetId(cachedSheetId);
+          _sheetsService.setCachedToken(cachedToken, cachedExpiry);
           state = state.copyWith(
             isLoading: false,
             isDemoMode: false,
             isSignedIn: true,
             userEmail: cachedEmail,
+            userName: cachedName,
+            userPhotoUrl: cachedPhoto,
             spreadsheetId: cachedSheetId,
             records: cachedRecords,
           );
@@ -269,18 +299,22 @@ class PortfolioNotifier extends Notifier<PortfolioState> {
       if (account == null) return;
       final sheetId =
           state.spreadsheetId != null && state.spreadsheetId!.isNotEmpty
-              ? state.spreadsheetId!
-              : await _sheetsService.findOrCreatePortfolioSheet();
+          ? state.spreadsheetId!
+          : await _sheetsService.findOrCreatePortfolioSheet();
       _sheetsService.setSpreadsheetId(sheetId);
       final records = await _sheetsService.fetchPolicies();
       await _saveSessionCache(
         email: account.email,
+        name: account.displayName,
+        photoUrl: account.photoUrl,
         spreadsheetId: sheetId,
         records: records,
       );
       state = state.copyWith(
         isLoading: false,
         userEmail: account.email,
+        userName: account.displayName,
+        userPhotoUrl: account.photoUrl,
         spreadsheetId: sheetId,
         records: records,
         clearError: true,
@@ -304,6 +338,8 @@ class PortfolioNotifier extends Notifier<PortfolioState> {
       final records = await _sheetsService.fetchPolicies();
       await _saveSessionCache(
         email: account.email,
+        name: account.displayName,
+        photoUrl: account.photoUrl,
         spreadsheetId: sheetId,
         records: records,
       );
@@ -312,6 +348,8 @@ class PortfolioNotifier extends Notifier<PortfolioState> {
         isDemoMode: false,
         isSignedIn: true,
         userEmail: account.email,
+        userName: account.displayName,
+        userPhotoUrl: account.photoUrl,
         spreadsheetId: sheetId,
         records: records,
       );
@@ -329,6 +367,7 @@ class PortfolioNotifier extends Notifier<PortfolioState> {
       isDemoMode: true,
       isSignedIn: false,
       userEmail: 'demo@portfolio.local',
+      userName: 'Demo User',
       spreadsheetId: 'DEMO_SHEET',
       records: GoogleSheetsService.sampleRecords(),
       clearError: true,
@@ -353,17 +392,22 @@ class PortfolioNotifier extends Notifier<PortfolioState> {
     }
     state = state.copyWith(isLoading: true, clearError: true);
     try {
-      final records = await _sheetsService.fetchPolicies();
+      final records = await _sheetsService.fetchPolicies(
+        allowInteractive: false,
+      );
       if (state.userEmail != null && state.spreadsheetId != null) {
         await _saveSessionCache(
           email: state.userEmail!,
+          name: state.userName,
+          photoUrl: state.userPhotoUrl,
           spreadsheetId: state.spreadsheetId!,
           records: records,
         );
       }
       state = state.copyWith(isLoading: false, records: records);
-    } catch (e) {
-      state = state.copyWith(isLoading: false, error: 'Refresh failed: $e');
+    } catch (_) {
+      // Keep cached data intact without forcing account picker on refresh.
+      state = state.copyWith(isLoading: false);
     }
   }
 
@@ -371,7 +415,10 @@ class PortfolioNotifier extends Notifier<PortfolioState> {
     if (state.isDemoMode) {
       final nextRow = state.records.length + 2;
       state = state.copyWith(
-        records: [...state.records, record.copyWith(rowIndex: nextRow)],
+        records: [
+          ...state.records,
+          record.copyWith(rowIndex: nextRow),
+        ],
       );
       return;
     }
@@ -414,19 +461,15 @@ class PortfolioNotifier extends Notifier<PortfolioState> {
   void setModeFilter(Set<String> mode) =>
       state = state.copyWith(modeFilter: mode);
   void setTagFilter(Set<String> tag) => state = state.copyWith(tagFilter: tag);
-  void setFollowUpOnly(bool value) => state = state.copyWith(
-        followUpOnly: value,
-        excludeFollowUps: value ? false : state.excludeFollowUps,
-      );
-  void setExcludeFollowUps(bool value) => state = state.copyWith(
-        excludeFollowUps: value,
-        followUpOnly: value ? false : state.followUpOnly,
-      );
+  void setShowWithoutPolicyNo(bool value) =>
+      state = state.copyWith(showWithoutPolicyNo: value);
 
   Future<void> deletePolicy(PolicyRecord record) async {
     if (state.isDemoMode) {
       state = state.copyWith(
-        records: state.records.where((r) => r.rowIndex != record.rowIndex).toList(),
+        records: state.records
+            .where((r) => r.rowIndex != record.rowIndex)
+            .toList(),
       );
       return;
     }
@@ -516,5 +559,6 @@ class PortfolioNotifier extends Notifier<PortfolioState> {
   }
 }
 
-final portfolioProvider =
-    NotifierProvider<PortfolioNotifier, PortfolioState>(PortfolioNotifier.new);
+final portfolioProvider = NotifierProvider<PortfolioNotifier, PortfolioState>(
+  PortfolioNotifier.new,
+);
