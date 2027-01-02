@@ -70,7 +70,7 @@ class PortfolioState {
       if (!excludePlan &&
           planFilter.isNotEmpty &&
           !planFilter.any(
-            (p) => p.toLowerCase() == r.planCode.trim().toLowerCase(),
+            (p) => p.toLowerCase() == r.policyCodeAndTerm.trim().toLowerCase(),
           )) {
         return false;
       }
@@ -100,7 +100,7 @@ class PortfolioState {
             r.holderName.toLowerCase().contains(q) ||
             r.policyNo.toLowerCase().contains(q) ||
             r.customTag.toLowerCase().contains(q) ||
-            r.planCode.toLowerCase().contains(q);
+            r.policyCodeAndTerm.toLowerCase().contains(q);
         if (!match) return false;
       }
       return true;
@@ -119,7 +119,7 @@ class PortfolioState {
 
   List<String> get availablePlans =>
       _filterExcluding(excludePlan: true)
-          .map((r) => r.planCode.trim())
+          .map((r) => r.policyCodeAndTerm.trim())
           .where((s) => s.isNotEmpty)
           .toSet()
           .toList()
@@ -411,7 +411,19 @@ class PortfolioNotifier extends Notifier<PortfolioState> {
     }
   }
 
-  Future<void> addPolicy(PolicyRecord record) async {
+  Future<void> _updateCache(List<PolicyRecord> records) async {
+    if (state.userEmail != null && state.spreadsheetId != null) {
+      await _saveSessionCache(
+        email: state.userEmail!,
+        name: state.userName,
+        photoUrl: state.userPhotoUrl,
+        spreadsheetId: state.spreadsheetId!,
+        records: records,
+      );
+    }
+  }
+
+  Future<String?> addPolicy(PolicyRecord record) async {
     if (state.isDemoMode) {
       final nextRow = state.records.length + 2;
       state = state.copyWith(
@@ -420,33 +432,41 @@ class PortfolioNotifier extends Notifier<PortfolioState> {
           record.copyWith(rowIndex: nextRow),
         ],
       );
-      return;
+      return null;
     }
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       await _sheetsService.addPolicy(record);
       final records = await _sheetsService.fetchPolicies();
+      await _updateCache(records);
       state = state.copyWith(isLoading: false, records: records);
+      return null;
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: 'Add failed: $e');
+      final msg = 'Failed to add policy: $e';
+      state = state.copyWith(isLoading: false, error: msg);
+      return msg;
     }
   }
 
-  Future<void> updatePolicy(PolicyRecord record) async {
+  Future<String?> updatePolicy(PolicyRecord record) async {
     if (state.isDemoMode) {
       final updated = state.records
           .map((r) => r.rowIndex == record.rowIndex ? record : r)
           .toList();
       state = state.copyWith(records: updated);
-      return;
+      return null;
     }
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       await _sheetsService.updatePolicy(record);
       final records = await _sheetsService.fetchPolicies();
+      await _updateCache(records);
       state = state.copyWith(isLoading: false, records: records);
+      return null;
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: 'Update failed: $e');
+      final msg = 'Failed to update policy: $e';
+      state = state.copyWith(isLoading: false, error: msg);
+      return msg;
     }
   }
 
@@ -464,47 +484,58 @@ class PortfolioNotifier extends Notifier<PortfolioState> {
   void setShowWithoutPolicyNo(bool value) =>
       state = state.copyWith(showWithoutPolicyNo: value);
 
-  Future<void> deletePolicy(PolicyRecord record) async {
+  Future<String?> deletePolicy(PolicyRecord record) async {
     if (state.isDemoMode) {
       state = state.copyWith(
         records: state.records
             .where((r) => r.rowIndex != record.rowIndex)
             .toList(),
       );
-      return;
+      return null;
     }
-    if (record.rowIndex == null) return;
+    if (record.rowIndex == null) return 'Missing sheet row reference.';
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       await _sheetsService.deletePolicy(record.rowIndex!);
       final records = await _sheetsService.fetchPolicies();
+      await _updateCache(records);
       state = state.copyWith(isLoading: false, records: records);
+      return null;
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: 'Delete failed: $e');
+      final msg = 'Failed to delete policy: $e';
+      state = state.copyWith(isLoading: false, error: msg);
+      return msg;
     }
   }
 
-  Future<void> markPolicyPaid(PolicyRecord record) async {
-    await updatePolicy(record.markPaid());
+  Future<String?> markPolicyPaid(PolicyRecord record) async {
+    if (record.policyNo.trim().isEmpty) {
+      return 'Cannot mark as paid without a policy number.';
+    }
+    return updatePolicy(record.markPaid());
   }
 
-  Future<void> importPolicies(List<PolicyRecord> newRecords) async {
-    if (newRecords.isEmpty) return;
+  Future<String?> importPolicies(List<PolicyRecord> newRecords) async {
+    if (newRecords.isEmpty) return null;
     if (state.isDemoMode) {
       var nextRow = state.records.length + 2;
       final withRows = [
         for (final r in newRecords) r.copyWith(rowIndex: nextRow++),
       ];
       state = state.copyWith(records: [...state.records, ...withRows]);
-      return;
+      return null;
     }
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       await _sheetsService.appendPolicies(newRecords);
       final records = await _sheetsService.fetchPolicies();
+      await _updateCache(records);
       state = state.copyWith(isLoading: false, records: records);
+      return null;
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: 'Import failed: $e');
+      final msg = 'Import failed: $e';
+      state = state.copyWith(isLoading: false, error: msg);
+      return msg;
     }
   }
 

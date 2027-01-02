@@ -6,13 +6,27 @@ import '../models/policy_record.dart';
 import '../providers/portfolio_provider.dart';
 import '../widgets/policy_form_dialog.dart';
 
-class PolicyDetailsScreen extends ConsumerWidget {
+class PolicyDetailsScreen extends ConsumerStatefulWidget {
   final PolicyRecord record;
 
   const PolicyDetailsScreen({super.key, required this.record});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PolicyDetailsScreen> createState() =>
+      _PolicyDetailsScreenState();
+}
+
+class _PolicyDetailsScreenState extends ConsumerState<PolicyDetailsScreen> {
+  late PolicyRecord _record;
+
+  @override
+  void initState() {
+    super.initState();
+    _record = widget.record;
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final notifier = ref.read(portfolioProvider.notifier);
     final currency = NumberFormat.currency(
@@ -21,18 +35,15 @@ class PolicyDetailsScreen extends ConsumerWidget {
       decimalDigits: 0,
     );
 
-    final isInForce = record.policyStatus.toLowerCase().contains('force');
-    final statusBg = isInForce
-        ? scheme.primaryContainer
-        : scheme.surfaceContainerHighest;
-    final statusFg = isInForce
-        ? scheme.onPrimaryContainer
-        : scheme.onSurfaceVariant;
+    final hasPolicyNo = _record.policyNo.trim().isNotEmpty;
+    final isInForce = _record.policyStatus.toLowerCase().contains('force');
+    final statusBg =
+        isInForce ? scheme.primaryContainer : scheme.surfaceContainerHighest;
+    final statusFg =
+        isInForce ? scheme.onPrimaryContainer : scheme.onSurfaceVariant;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Policy Details'),
-      ),
+      appBar: AppBar(title: const Text('Policy Details')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -61,14 +72,18 @@ class PolicyDetailsScreen extends ConsumerWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              record.holderName,
-                              style: Theme.of(context).textTheme.titleMedium
+                              _record.holderName,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleMedium
                                   ?.copyWith(fontWeight: FontWeight.w800),
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              'Policy No: ${record.policyNo.isEmpty ? "Not Assigned" : record.policyNo}',
-                              style: Theme.of(context).textTheme.bodySmall
+                              'Policy No: ${hasPolicyNo ? _record.policyNo : "Not Allocated"}',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
                                   ?.copyWith(
                                     color: scheme.primary,
                                     fontWeight: FontWeight.w600,
@@ -87,7 +102,7 @@ class PolicyDetailsScreen extends ConsumerWidget {
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(
-                          record.policyStatus,
+                          _record.policyStatus,
                           style: TextStyle(
                             color: statusFg,
                             fontWeight: FontWeight.w600,
@@ -100,32 +115,31 @@ class PolicyDetailsScreen extends ConsumerWidget {
                   const SizedBox(height: 16),
                   const Divider(height: 1),
                   _DetailRow(
-                    'Plan (T)',
-                    record.planCode.isEmpty ? '—' : record.planCode,
+                    'Policy Code & Term',
+                    _record.policyCodeAndTerm.isEmpty
+                        ? '—'
+                        : _record.policyCodeAndTerm,
                   ),
-                  _DetailRow('Sum Assured', currency.format(record.sumAssured)),
-                  _DetailRow('Premium Amount', currency.format(record.premium)),
+                  _DetailRow('Sum Assured', currency.format(_record.sumAssured)),
+                  _DetailRow('Premium Amount', currency.format(_record.premium)),
                   _DetailRow(
                     'Payment Mode',
-                    record.mode.isEmpty ? '—' : record.mode,
+                    _record.mode.isEmpty ? '—' : _record.mode,
                   ),
                   _DetailRow(
                     'Next Premium Due (FUP)',
-                    record.fup.isEmpty ? '—' : record.fup,
+                    _record.fup.isEmpty ? '—' : _record.fup,
                   ),
                   _DetailRow(
                     'Last Paid',
-                    record.lastPaid.isEmpty ? '—' : record.lastPaid,
+                    _record.lastPaid.isEmpty ? '—' : _record.lastPaid,
                   ),
-                  _DetailRow(
-                    'PPT / Term',
-                    '${record.ppt.isEmpty ? "—" : record.ppt} / ${record.policyTerm.isEmpty ? "—" : record.policyTerm}',
-                  ),
-                  _DetailRow('DOC', record.doc.isEmpty ? '—' : record.doc),
-                  _DetailRow('DOB', record.dob.isEmpty ? '—' : record.dob),
+                  _DetailRow('PPT', _record.ppt.isEmpty ? '—' : _record.ppt),
+                  _DetailRow('DOC', _record.doc.isEmpty ? '—' : _record.doc),
+                  _DetailRow('DOB', _record.dob.isEmpty ? '—' : _record.dob),
                   _DetailRow(
                     'Tag',
-                    record.customTag.isEmpty ? '—' : record.customTag,
+                    _record.customTag.isEmpty ? '—' : _record.customTag,
                   ),
                 ],
               ),
@@ -135,25 +149,32 @@ class PolicyDetailsScreen extends ConsumerWidget {
           Card(
             child: Column(
               children: [
-                ListTile(
-                  leading: Icon(
-                    Icons.check_circle_outline,
-                    color: scheme.primary,
-                  ),
-                  title: const Text('Mark as Paid'),
-                  subtitle: const Text('Updates Last Paid & advances FUP'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () async {
-                    await notifier.markPolicyPaid(record);
-                    if (context.mounted) {
+                if (hasPolicyNo) ...[
+                  ListTile(
+                    leading: Icon(
+                      Icons.check_circle_outline,
+                      color: scheme.primary,
+                    ),
+                    title: const Text('Mark as Paid'),
+                    subtitle: const Text('Updates Last Paid & advances FUP'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async {
+                      final err = await notifier.markPolicyPaid(_record);
+                      if (!context.mounted) return;
+                      if (err != null) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(err)),
+                        );
+                        return;
+                      }
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(content: Text('Marked as Paid')),
                       );
                       Navigator.of(context).pop();
-                    }
-                  },
-                ),
-                const Divider(height: 1),
+                    },
+                  ),
+                  const Divider(height: 1),
+                ],
                 ListTile(
                   leading: Icon(Icons.edit_outlined, color: scheme.primary),
                   title: const Text('Edit Policy'),
@@ -181,11 +202,17 @@ class PolicyDetailsScreen extends ConsumerWidget {
   Future<void> _edit(BuildContext context, PortfolioNotifier notifier) async {
     final updated = await showDialog<PolicyRecord>(
       context: context,
-      builder: (_) => PolicyFormDialog(existing: record),
+      builder: (_) => PolicyFormDialog(
+        existing: _record,
+        onSubmit: notifier.updatePolicy,
+      ),
     );
-    if (updated != null) {
-      await notifier.updatePolicy(updated);
-      if (context.mounted) Navigator.of(context).pop();
+    if (updated != null && mounted) {
+      setState(() => _record = updated);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Policy updated for ${updated.holderName}.')),
+      );
     }
   }
 
@@ -197,7 +224,7 @@ class PolicyDetailsScreen extends ConsumerWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Policy?'),
-        content: Text('Remove ${record.holderName} from your sheet?'),
+        content: Text('Remove ${_record.holderName} from your sheet?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -214,8 +241,13 @@ class PolicyDetailsScreen extends ConsumerWidget {
       ),
     );
     if (ok == true) {
-      await notifier.deletePolicy(record);
-      if (context.mounted) Navigator.of(context).pop();
+      final err = await notifier.deletePolicy(_record);
+      if (!context.mounted) return;
+      if (err != null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+        return;
+      }
+      Navigator.of(context).pop();
     }
   }
 }
@@ -244,7 +276,9 @@ class _DetailRow extends StatelessWidget {
             child: Text(
               value,
               textAlign: TextAlign.end,
-              style: Theme.of(context).textTheme.bodyMedium
+              style: Theme.of(context)
+                  .textTheme
+                  .bodyMedium
                   ?.copyWith(fontWeight: FontWeight.w600),
             ),
           ),

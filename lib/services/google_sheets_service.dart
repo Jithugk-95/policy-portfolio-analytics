@@ -102,8 +102,12 @@ class GoogleSheetsService {
 
     var account = _currentUser;
     if (account == null || forceRefresh) {
+      if (forceRefresh) {
+        _cachedAccessToken = null;
+        _cachedTokenExpiry = null;
+      }
       account = await trySilentSignIn();
-      if (account == null && !forceRefresh && allowInteractive) {
+      if (account == null && allowInteractive) {
         account = await signIn();
       }
       if (account == null) {
@@ -198,30 +202,109 @@ class GoogleSheetsService {
     await apis.sheetsApi.spreadsheets.values.update(
       sheets.ValueRange(values: [PolicyRecord.sheetHeaders]),
       newId,
-      '$worksheetTitle!A1:O1',
+      '$worksheetTitle!A1:N1',
       valueInputOption: 'USER_ENTERED',
     );
 
     return newId;
   }
 
-  /// Idempotently upgrades existing 14-column sheets by adding the
-  /// 'Payment Months' header at O1 and backfilling empty O2:O cells.
-  Future<void> ensurePaymentMonthsColumn({bool allowInteractive = true}) async {
+  /// Idempotently migrates legacy 15-column sheets (Plan Code + Policy Term)
+  /// to the 14-column schema (Policy Code & Term at E, Payment Months at N).
+  Future<void> ensureMasterSchema({bool allowInteractive = true}) async {
     final id = _spreadsheetId ?? await findOrCreatePortfolioSheet();
     _lastMigrationWarning = null;
     await _withAuthRetry(allowInteractive: allowInteractive, (apis) async {
       final headerResp = await apis.sheetsApi.spreadsheets.values.get(
         id,
-        '$worksheetTitle!O1',
+        '$worksheetTitle!A1:O1',
       );
-      final existingHeader =
-          (headerResp.values?.isNotEmpty == true &&
-              headerResp.values!.first.isNotEmpty)
-          ? headerResp.values!.first.first?.toString().trim() ?? ''
-          : '';
+      final headers = (headerResp.values?.isNotEmpty == true)
+          ? headerResp.values!.first
+                .map((e) => e?.toString().trim() ?? '')
+                .toList()
+          : <String>[];
 
-      if (existingHeader.isEmpty) {
+      String hdr(int i) => i < headers.length ? headers[i] : '';
+
+      final isLegacy15 =
+          hdr(4).toLowerCase() == 'plan code' &&
+          hdr(5).toLowerCase() == 'policy term';
+
+      if (isLegacy15) {
+        final dataResp = await apis.sheetsApi.spreadsheets.values.get(
+          id,
+          '$worksheetTitle!A2:O',
+        );
+        final rows = dataResp.values ?? [];
+        final migratedRows = <List<Object?>>[];
+        final incompleteRows = <int>[];
+
+        for (var i = 0; i < rows.length; i++) {
+          final row = rows[i];
+          if (row.every((c) => c == null || c.toString().trim().isEmpty)) {
+            continue;
+          }
+          String c(int idx) =>
+              idx < row.length && row[idx] != null ? row[idx].toString().trim() : '';
+
+          final code = c(4);
+          final term = c(5);
+          if ((code.isEmpty || term.isEmpty) && (code.isNotEmpty || term.isNotEmpty)) {
+            incompleteRows.add(i + 2);
+          }
+          final merged = PolicyRecord.mergeCodeAndTerm(code, term);
+          final doc = c(3);
+          final mode = c(7);
+          final storedMonths = c(14);
+          final computed = PolicyRecord.computePaymentMonths(doc: doc, mode: mode);
+          final months = computed.isNotEmpty ? computed : storedMonths;
+
+          migratedRows.add([
+            c(0),
+            c(1),
+            c(2),
+            doc,
+            merged,
+            c(6),
+            mode,
+            c(8),
+            c(9),
+            c(10),
+            c(11),
+            c(12),
+            c(13),
+            months,
+          ]);
+        }
+
+        await apis.sheetsApi.spreadsheets.values.clear(
+          sheets.ClearValuesRequest(),
+          id,
+          '$worksheetTitle!A1:O',
+        );
+
+        final allRows = <List<Object?>>[
+          PolicyRecord.sheetHeaders,
+          ...migratedRows,
+        ];
+        await apis.sheetsApi.spreadsheets.values.update(
+          sheets.ValueRange(values: allRows),
+          id,
+          '$worksheetTitle!A1:N${allRows.length}',
+          valueInputOption: 'USER_ENTERED',
+        );
+
+        if (incompleteRows.isNotEmpty) {
+          _lastMigrationWarning =
+              'Migrated ${migratedRows.length} rows; rows ${incompleteRows.join(', ')} had a missing Plan Code or Policy Term.';
+        }
+        return;
+      }
+
+      // Already on 14-column layout: ensure N1 is Payment Months and backfill N2:N
+      final colNHeader = hdr(13);
+      if (colNHeader.isEmpty) {
         await apis.sheetsApi.spreadsheets.values.update(
           sheets.ValueRange(
             values: [
@@ -229,18 +312,18 @@ class GoogleSheetsService {
             ],
           ),
           id,
-          '$worksheetTitle!O1',
+          '$worksheetTitle!N1',
           valueInputOption: 'USER_ENTERED',
         );
-      } else if (existingHeader != 'Payment Months') {
+      } else if (colNHeader != 'Payment Months') {
         _lastMigrationWarning =
-            'Column O header is "$existingHeader" instead of "Payment Months"; skipping overwrite.';
+            'Column N header is "$colNHeader" instead of "Payment Months"; skipping overwrite.';
         return;
       }
 
       final dataResp = await apis.sheetsApi.spreadsheets.values.get(
         id,
-        '$worksheetTitle!A2:O',
+        '$worksheetTitle!A2:N',
       );
       final rows = dataResp.values ?? [];
       final updates = <sheets.ValueRange>[];
@@ -249,15 +332,15 @@ class GoogleSheetsService {
         if (row.every((c) => c == null || c.toString().trim().isEmpty)) {
           continue;
         }
-        final storedO = row.length > 14 && row[14] != null
-            ? row[14].toString().trim()
+        final storedN = row.length > 13 && row[13] != null
+            ? row[13].toString().trim()
             : '';
-        if (storedO.isNotEmpty) continue;
+        if (storedN.isNotEmpty) continue;
         final doc = row.length > 3 && row[3] != null
             ? row[3].toString().trim()
             : '';
-        final mode = row.length > 7 && row[7] != null
-            ? row[7].toString().trim()
+        final mode = row.length > 6 && row[6] != null
+            ? row[6].toString().trim()
             : '';
         final computed = PolicyRecord.computePaymentMonths(
           doc: doc,
@@ -267,7 +350,7 @@ class GoogleSheetsService {
           final sheetRow = i + 2;
           updates.add(
             sheets.ValueRange(
-              range: '$worksheetTitle!O$sheetRow',
+              range: '$worksheetTitle!N$sheetRow',
               values: [
                 [computed],
               ],
@@ -290,11 +373,11 @@ class GoogleSheetsService {
 
   Future<List<PolicyRecord>> fetchPolicies({bool allowInteractive = true}) async {
     final id = _spreadsheetId ?? await findOrCreatePortfolioSheet();
-    await ensurePaymentMonthsColumn(allowInteractive: allowInteractive);
+    await ensureMasterSchema(allowInteractive: allowInteractive);
     return _withAuthRetry(allowInteractive: allowInteractive, (apis) async {
       final response = await apis.sheetsApi.spreadsheets.values.get(
         id,
-        '$worksheetTitle!A2:O',
+        '$worksheetTitle!A2:N',
       );
 
       final rows = response.values ?? [];
@@ -312,27 +395,27 @@ class GoogleSheetsService {
 
   Future<void> addPolicy(PolicyRecord record) async {
     final id = _spreadsheetId ?? await findOrCreatePortfolioSheet();
-    final apis = await _getApis();
-
-    await apis.sheetsApi.spreadsheets.values.append(
-      sheets.ValueRange(values: [record.toSheetRow()]),
-      id,
-      '$worksheetTitle!A:O',
-      valueInputOption: 'USER_ENTERED',
-    );
+    await _withAuthRetry((apis) async {
+      await apis.sheetsApi.spreadsheets.values.append(
+        sheets.ValueRange(values: [record.toSheetRow()]),
+        id,
+        '$worksheetTitle!A:N',
+        valueInputOption: 'USER_ENTERED',
+      );
+    });
   }
 
   Future<void> appendPolicies(List<PolicyRecord> records) async {
     if (records.isEmpty) return;
     final id = _spreadsheetId ?? await findOrCreatePortfolioSheet();
-    final apis = await _getApis();
-
-    await apis.sheetsApi.spreadsheets.values.append(
-      sheets.ValueRange(values: records.map((r) => r.toSheetRow()).toList()),
-      id,
-      '$worksheetTitle!A:O',
-      valueInputOption: 'USER_ENTERED',
-    );
+    await _withAuthRetry((apis) async {
+      await apis.sheetsApi.spreadsheets.values.append(
+        sheets.ValueRange(values: records.map((r) => r.toSheetRow()).toList()),
+        id,
+        '$worksheetTitle!A:N',
+        valueInputOption: 'USER_ENTERED',
+      );
+    });
   }
 
   Future<void> updatePolicy(PolicyRecord record) async {
@@ -341,24 +424,25 @@ class GoogleSheetsService {
       return;
     }
     final id = _spreadsheetId ?? await findOrCreatePortfolioSheet();
-    final apis = await _getApis();
-
-    await apis.sheetsApi.spreadsheets.values.update(
-      sheets.ValueRange(values: [record.toSheetRow()]),
-      id,
-      '$worksheetTitle!A${record.rowIndex}:O${record.rowIndex}',
-      valueInputOption: 'USER_ENTERED',
-    );
+    await _withAuthRetry((apis) async {
+      await apis.sheetsApi.spreadsheets.values.update(
+        sheets.ValueRange(values: [record.toSheetRow()]),
+        id,
+        '$worksheetTitle!A${record.rowIndex}:N${record.rowIndex}',
+        valueInputOption: 'USER_ENTERED',
+      );
+    });
   }
 
   Future<void> deletePolicy(int rowIndex) async {
     final id = _spreadsheetId ?? await findOrCreatePortfolioSheet();
-    final apis = await _getApis();
-    await apis.sheetsApi.spreadsheets.values.clear(
-      sheets.ClearValuesRequest(),
-      id,
-      '$worksheetTitle!A$rowIndex:O$rowIndex',
-    );
+    await _withAuthRetry((apis) async {
+      await apis.sheetsApi.spreadsheets.values.clear(
+        sheets.ClearValuesRequest(),
+        id,
+        '$worksheetTitle!A$rowIndex:N$rowIndex',
+      );
+    });
   }
 
   void setSpreadsheetId(String? id) {
@@ -385,47 +469,49 @@ class GoogleSheetsService {
 
   Future<void> clearAllPolicies() async {
     final id = _spreadsheetId ?? await findOrCreatePortfolioSheet();
-    final apis = await _getApis();
-    await apis.sheetsApi.spreadsheets.values.clear(
-      sheets.ClearValuesRequest(),
-      id,
-      '$worksheetTitle!A2:O',
-    );
+    await _withAuthRetry((apis) async {
+      await apis.sheetsApi.spreadsheets.values.clear(
+        sheets.ClearValuesRequest(),
+        id,
+        '$worksheetTitle!A2:N',
+      );
+    });
   }
 
   Future<void> archiveAndClearPolicies(List<PolicyRecord> records) async {
     final id = _spreadsheetId ?? await findOrCreatePortfolioSheet();
-    final apis = await _getApis();
-    final ts = DateTime.now()
-        .toIso8601String()
-        .replaceAll(':', '-')
-        .split('.')
-        .first;
-    final archiveTitle = 'Archive_$ts';
+    await _withAuthRetry((apis) async {
+      final ts = DateTime.now()
+          .toIso8601String()
+          .replaceAll(':', '-')
+          .split('.')
+          .first;
+      final archiveTitle = 'Archive_$ts';
 
-    await apis.sheetsApi.spreadsheets.batchUpdate(
-      sheets.BatchUpdateSpreadsheetRequest(
-        requests: [
-          sheets.Request(
-            addSheet: sheets.AddSheetRequest(
-              properties: sheets.SheetProperties(title: archiveTitle),
+      await apis.sheetsApi.spreadsheets.batchUpdate(
+        sheets.BatchUpdateSpreadsheetRequest(
+          requests: [
+            sheets.Request(
+              addSheet: sheets.AddSheetRequest(
+                properties: sheets.SheetProperties(title: archiveTitle),
+              ),
             ),
-          ),
-        ],
-      ),
-      id,
-    );
+          ],
+        ),
+        id,
+      );
 
-    final rows = [
-      PolicyRecord.sheetHeaders,
-      ...records.map((r) => r.toSheetRow()),
-    ];
-    await apis.sheetsApi.spreadsheets.values.update(
-      sheets.ValueRange(values: rows),
-      id,
-      '$archiveTitle!A1:O${rows.length}',
-      valueInputOption: 'USER_ENTERED',
-    );
+      final rows = [
+        PolicyRecord.sheetHeaders,
+        ...records.map((r) => r.toSheetRow()),
+      ];
+      await apis.sheetsApi.spreadsheets.values.update(
+        sheets.ValueRange(values: rows),
+        id,
+        '$archiveTitle!A1:N${rows.length}',
+        valueInputOption: 'USER_ENTERED',
+      );
+    });
   }
 
   /// Sample data for Demo Mode so the dashboard can be explored without OAuth setup.
@@ -437,8 +523,7 @@ class GoogleSheetsService {
         holderName: 'Aarav Sharma',
         dob: '15-04-1988',
         doc: '01-06-2019',
-        planCode: '914',
-        policyTerm: '20',
+        policyCodeAndTerm: '914-20',
         ppt: '20',
         mode: 'Yearly',
         sumAssured: 1000000,
@@ -453,8 +538,7 @@ class GoogleSheetsService {
         holderName: 'Priya Nair',
         dob: '22-09-1991',
         doc: '15-03-2021',
-        planCode: '936',
-        policyTerm: '21',
+        policyCodeAndTerm: '936-21',
         ppt: '15',
         mode: 'Half-Yearly',
         sumAssured: 1500000,
@@ -469,8 +553,7 @@ class GoogleSheetsService {
         holderName: 'Rohan Verma',
         dob: '10-11-1984',
         doc: '20-08-2017',
-        planCode: '815',
-        policyTerm: '25',
+        policyCodeAndTerm: '815-25',
         ppt: '25',
         mode: 'Quarterly',
         sumAssured: 800000,
@@ -485,8 +568,7 @@ class GoogleSheetsService {
         holderName: 'Sneha Kulkarni',
         dob: '05-01-1995',
         doc: '',
-        planCode: '914',
-        policyTerm: '15',
+        policyCodeAndTerm: '914-15',
         ppt: '15',
         mode: 'Monthly',
         sumAssured: 500000,
@@ -501,8 +583,7 @@ class GoogleSheetsService {
         holderName: 'Aarav Sharma',
         dob: '15-04-1988',
         doc: '10-01-2022',
-        planCode: '945',
-        policyTerm: '18',
+        policyCodeAndTerm: '945-18',
         ppt: '18',
         mode: 'Yearly',
         sumAssured: 2000000,

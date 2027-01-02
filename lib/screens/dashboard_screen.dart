@@ -253,12 +253,19 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
   }
 
   Future<void> _openAddDialog(BuildContext context) async {
+    final notifier = ref.read(portfolioProvider.notifier);
     final result = await showDialog<PolicyRecord>(
       context: context,
-      builder: (_) => const PolicyFormDialog(),
+      builder: (_) => PolicyFormDialog(onSubmit: notifier.addPolicy),
     );
-    if (result != null) {
-      await ref.read(portfolioProvider.notifier).addPolicy(result);
+    if (result != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Policy saved for ${result.holderName}. You can now search and verify it.',
+          ),
+        ),
+      );
     }
   }
 }
@@ -591,7 +598,7 @@ class _MonthlyTabState extends ConsumerState<_MonthlyTab> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Policy #${r.policyNo} • Plan ${r.planCode.isEmpty ? "N/A" : r.planCode} • ${r.mode}',
+                          'Policy #${r.policyNo} • ${r.policyCodeAndTerm.isEmpty ? "N/A" : r.policyCodeAndTerm} • ${r.mode}',
                           style: TextStyle(
                             fontSize: 12,
                             color: scheme.onSurfaceVariant,
@@ -621,7 +628,7 @@ class _MonthlyTabState extends ConsumerState<_MonthlyTab> {
                   columns: const [
                     DataColumn(label: Text('Policy No')),
                     DataColumn(label: Text('Name')),
-                    DataColumn(label: Text('Plan')),
+                    DataColumn(label: Text('Policy Code & Term')),
                     DataColumn(label: Text('Mode')),
                     DataColumn(label: Text('Premium'), numeric: true),
                     DataColumn(label: Text('FUP')),
@@ -634,7 +641,13 @@ class _MonthlyTabState extends ConsumerState<_MonthlyTab> {
                         cells: [
                           DataCell(Text(r.policyNo)),
                           DataCell(Text(r.holderName)),
-                          DataCell(Text(r.planCode.isEmpty ? '—' : r.planCode)),
+                          DataCell(
+                            Text(
+                              r.policyCodeAndTerm.isEmpty
+                                  ? '—'
+                                  : r.policyCodeAndTerm,
+                            ),
+                          ),
                           DataCell(Text(r.mode.isEmpty ? '—' : r.mode)),
                           DataCell(Text(currency.format(r.premium))),
                           DataCell(Text(r.fup.isEmpty ? '—' : r.fup)),
@@ -852,7 +865,7 @@ class _PoliciesTabState extends ConsumerState<_PoliciesTab> {
                                             ),
                                             Text(
                                               r.policyNo.isEmpty
-                                                  ? 'Follow-up (No Policy No)'
+                                                  ? 'Policy No: Not Allocated'
                                                   : 'Policy #${r.policyNo}',
                                               style: TextStyle(
                                                 fontSize: 12,
@@ -897,7 +910,7 @@ class _PoliciesTabState extends ConsumerState<_PoliciesTab> {
                                         MainAxisAlignment.spaceBetween,
                                     children: [
                                       Text(
-                                        'Plan ${r.planCode.isEmpty ? "N/A" : r.planCode} • ${r.mode}',
+                                        '${r.policyCodeAndTerm.isEmpty ? "N/A" : r.policyCodeAndTerm} • ${r.mode}',
                                         style: TextStyle(
                                           fontSize: 12,
                                           color: scheme.onSurfaceVariant,
@@ -968,7 +981,7 @@ class _PoliciesTabState extends ConsumerState<_PoliciesTab> {
                             ),
                             DataColumn(
                               label: _FilterableHeader(
-                                title: 'Plan (T)',
+                                title: 'Policy Code & Term',
                                 selectedValues: state.planFilter,
                                 options: state.availablePlans,
                                 onSelected: (v) {
@@ -1028,36 +1041,51 @@ class _PoliciesTabState extends ConsumerState<_PoliciesTab> {
                             onEdit: (record) async {
                               final updated = await showDialog<PolicyRecord>(
                                 context: context,
-                                builder: (_) =>
-                                    PolicyFormDialog(existing: record),
+                                builder: (_) => PolicyFormDialog(
+                                  existing: record,
+                                  onSubmit: notifier.updatePolicy,
+                                ),
                               );
-                              if (updated != null) {
-                                await _runAnimatedAction(
-                                  'Updating policy...',
-                                  () => notifier.updatePolicy(updated),
+                              if (updated != null && context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Updated policy for ${updated.holderName}.',
+                                    ),
+                                  ),
                                 );
                               }
                             },
                             onPaid: (record) async {
+                              String? err;
                               await _runAnimatedAction(
                                 'Marking paid...',
-                                () => notifier.markPolicyPaid(record),
+                                () async => err =
+                                    await notifier.markPolicyPaid(record),
                               );
                               if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
                                     content: Text(
-                                      'Marked ${record.holderName} as Paid. Next FUP updated.',
+                                      err ??
+                                          'Marked ${record.holderName} as Paid. Next FUP updated.',
                                     ),
                                   ),
                                 );
                               }
                             },
                             onDelete: (record) async {
+                              String? err;
                               await _runAnimatedAction(
                                 'Deleting policy...',
-                                () => notifier.deletePolicy(record),
+                                () async =>
+                                    err = await notifier.deletePolicy(record),
                               );
+                              if (err != null && context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(err!)),
+                                );
+                              }
                             },
                           ),
                         ),
@@ -1098,11 +1126,12 @@ Future<void> _showSharedCardActions(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ListTile(
-            leading: const Icon(Icons.check_circle_outline),
-            title: const Text('Mark as Paid'),
-            onTap: () => Navigator.of(ctx).pop('paid'),
-          ),
+          if (r.policyNo.trim().isNotEmpty)
+            ListTile(
+              leading: const Icon(Icons.check_circle_outline),
+              title: const Text('Mark as Paid'),
+              onTap: () => Navigator.of(ctx).pop('paid'),
+            ),
           ListTile(
             leading: const Icon(Icons.edit_outlined),
             title: const Text('Edit Policy'),
@@ -1125,22 +1154,34 @@ Future<void> _showSharedCardActions(
   );
 
   if (action == 'paid') {
-    await exec('Marking paid...', () => notifier.markPolicyPaid(r));
+    String? err;
+    await exec('Marking paid...', () async => err = await notifier.markPolicyPaid(r));
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Marked ${r.holderName} as Paid.')),
+        SnackBar(
+          content: Text(err ?? 'Marked ${r.holderName} as Paid.'),
+        ),
       );
     }
   } else if (action == 'edit' && context.mounted) {
     final updated = await showDialog<PolicyRecord>(
       context: context,
-      builder: (_) => PolicyFormDialog(existing: r),
+      builder: (_) => PolicyFormDialog(
+        existing: r,
+        onSubmit: notifier.updatePolicy,
+      ),
     );
-    if (updated != null) {
-      await exec('Updating policy...', () => notifier.updatePolicy(updated));
+    if (updated != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Updated policy for ${updated.holderName}.')),
+      );
     }
   } else if (action == 'delete') {
-    await exec('Deleting policy...', () => notifier.deletePolicy(r));
+    String? err;
+    await exec('Deleting policy...', () async => err = await notifier.deletePolicy(r));
+    if (err != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err!)));
+    }
   }
 }
 
@@ -1296,9 +1337,9 @@ class _PolicyDataSource extends DataTableSource {
     final r = records[index];
     return DataRow(
       cells: [
-        DataCell(Text(r.policyNo.isEmpty ? '—' : r.policyNo)),
+        DataCell(Text(r.policyNo.isEmpty ? 'Not Allocated' : r.policyNo)),
         DataCell(Text(r.holderName)),
-        DataCell(Text(r.planCode)),
+        DataCell(Text(r.policyCodeAndTerm)),
         DataCell(Text(r.mode)),
         DataCell(Text(_currency.format(r.sumAssured))),
         DataCell(Text(_currency.format(r.premium))),
@@ -1319,10 +1360,11 @@ class _PolicyDataSource extends DataTableSource {
                 await onDelete(r);
               }
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'edit', child: Text('Edit')),
-              PopupMenuItem(value: 'paid', child: Text('Paid')),
-              PopupMenuItem(value: 'delete', child: Text('Delete')),
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'edit', child: Text('Edit')),
+              if (r.policyNo.trim().isNotEmpty)
+                const PopupMenuItem(value: 'paid', child: Text('Paid')),
+              const PopupMenuItem(value: 'delete', child: Text('Delete')),
             ],
           ),
         ),
@@ -1491,25 +1533,58 @@ class _SettingsTab extends ConsumerWidget {
     BuildContext context,
     PortfolioNotifier notifier,
   ) async {
-    if (state.spreadsheetId?.isNotEmpty == true) {
+    final currentId = state.spreadsheetId?.trim() ?? '';
+    if (currentId.isNotEmpty) {
+      final shortId = currentId.length > 20
+          ? '${currentId.substring(0, 12)}...${currentId.substring(currentId.length - 6)}'
+          : currentId;
       final proceed = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Replace Linked Spreadsheet?'),
-          content: const Text(
-            'Another spreadsheet is already linked. Continuing will unlink the currently connected file.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel'),
+        builder: (ctx) {
+          final scheme = Theme.of(ctx).colorScheme;
+          return AlertDialog(
+            title: const Text('Replace linked spreadsheet?'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  "You're about to replace the currently linked Google Sheet. The app will stop syncing with it and use the new one instead.",
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: scheme.outlineVariant),
+                  ),
+                  child: SelectableText(
+                    'Spreadsheet ID: $shortId',
+                    style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
             ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Continue'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: scheme.error,
+                  foregroundColor: scheme.onError,
+                ),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Link New Sheet'),
+              ),
+            ],
+          );
+        },
       );
       if (proceed != true || !context.mounted) return;
     }

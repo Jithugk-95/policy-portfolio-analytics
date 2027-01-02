@@ -93,18 +93,19 @@ class _ImportMappingDialogState extends State<ImportMappingDialog> {
     ],
     2: ['date of birth', 'dob'],
     3: ['doc', 'date of commencement', 'commencement date'],
-    4: ['plan code', 'plan', 'plan (t)', 't'],
-    5: ['policy term', 'term'],
-    6: ['ppt', 'premium paying term'],
-    7: ['mode', 'payment mode', 'premium mode'],
-    8: ['sum assured', 'sa', 'sum_assured'],
-    9: ['premium', 'premium amount', 'amount due'],
-    10: ['fup', 'due date', 'due date(fup)', 'next due date'],
-    11: ['policy status', 'status'],
-    12: ['custom tag', 'tag', 'group tag'],
-    13: ['last paid', 'last paid date'],
-    14: ['payment months', 'eligible months', 'payment month'],
+    4: ['policy code & term', 'plan code', 'plan', 'plan (t)', 't'],
+    5: ['ppt', 'premium paying term'],
+    6: ['mode', 'payment mode', 'premium mode'],
+    7: ['sum assured', 'sa', 'sum_assured'],
+    8: ['premium', 'premium amount', 'amount due'],
+    9: ['fup', 'due date', 'due date(fup)', 'next due date'],
+    10: ['policy status', 'status'],
+    11: ['custom tag', 'tag', 'group tag'],
+    12: ['last paid', 'last paid date'],
+    13: ['payment months', 'eligible months', 'payment month'],
   };
+
+  int _legacyTermCol = -1;
 
   @override
   void initState() {
@@ -120,6 +121,13 @@ class _ImportMappingDialogState extends State<ImportMappingDialog> {
       }
       return -1;
     });
+    for (var colIdx = 0; colIdx < widget.uploadedHeaders.length; colIdx++) {
+      final norm = widget.uploadedHeaders[colIdx].trim().toLowerCase();
+      if (norm == 'policy term' || norm == 'term') {
+        _legacyTermCol = colIdx;
+        break;
+      }
+    }
   }
 
   @override
@@ -198,7 +206,7 @@ class _ImportMappingDialogState extends State<ImportMappingDialog> {
     );
   }
 
-  static const _dittoFields = {3, 4, 5, 6, 7, 8, 9, 10}; // DOC..FUP
+  static const _dittoFields = {3, 4, 5, 6, 7, 8, 9}; // DOC..FUP
   static const _statusTerms = [
     'DEATH CLAIM APPLIED',
     'DEATH CLAIM',
@@ -253,17 +261,25 @@ class _ImportMappingDialogState extends State<ImportMappingDialog> {
         }
       }
 
+      // Merge legacy Policy Term column if present and not already hyphenated
+      if (_legacyTermCol >= 0 && _legacyTermCol < rawRow.length) {
+        final termVal = rawRow[_legacyTermCol].trim();
+        if (termVal.isNotEmpty && !cells[4].contains('-')) {
+          cells[4] = PolicyRecord.mergeCodeAndTerm(cells[4], termVal);
+        }
+      }
+
       // 7.3 Date interpretation
       cells[2] = _parseLegacyDate(cells[2], isFup: false); // DOB
       cells[3] = _parseLegacyDate(cells[3], isFup: false); // DOC
-      cells[10] = _parseLegacyDate(cells[10], isFup: true); // FUP
+      cells[9] = _parseLegacyDate(cells[9], isFup: true); // FUP
 
       // 7.5 Follow-up placeholder vs 7.8 carried status
-      if (cells[11].isEmpty) {
+      if (cells[10].isEmpty) {
         if (policyNo.isEmpty && holderName.isNotEmpty) {
-          cells[11] = 'Follow-up';
+          cells[10] = 'Follow-up';
         } else if (carriedStatus != null) {
-          cells[11] = carriedStatus;
+          cells[10] = carriedStatus;
         }
       }
 

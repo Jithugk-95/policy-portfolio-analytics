@@ -33,7 +33,10 @@ void main() {
 
     test('Quarterly: March -> Mar, Jun, Sep, Dec', () {
       expect(
-        PolicyRecord.computePaymentMonths(doc: '15-03-2021', mode: 'Quarterly'),
+        PolicyRecord.computePaymentMonths(
+          doc: '15-03-2021',
+          mode: 'Quarterly',
+        ),
         'Mar, Jun, Sep, Dec',
       );
     });
@@ -53,7 +56,10 @@ void main() {
     });
 
     test('Invalid DOC, blank mode, or unknown mode -> empty string', () {
-      expect(PolicyRecord.computePaymentMonths(doc: '', mode: 'Yearly'), '');
+      expect(
+        PolicyRecord.computePaymentMonths(doc: '', mode: 'Yearly'),
+        '',
+      );
       expect(
         PolicyRecord.computePaymentMonths(doc: 'invalid', mode: 'Yearly'),
         '',
@@ -69,15 +75,28 @@ void main() {
     });
   });
 
-  group('PolicyRecord sheet serialization & eligibility', () {
-    test('fromSheetRow with 14 cells computes Payment Months', () {
+  group('PolicyRecord merged Policy Code & Term & serialization', () {
+    test('mergeCodeAndTerm and split getters work', () {
+      expect(PolicyRecord.mergeCodeAndTerm('868', '20'), '868-20');
+      expect(PolicyRecord.validateCodeAndTerm('868-20'), isNull);
+      expect(PolicyRecord.validateCodeAndTerm('868'), isNotNull);
+
+      const rec = PolicyRecord(
+        policyNo: '123',
+        holderName: 'Aarav',
+        policyCodeAndTerm: '868-20',
+      );
+      expect(rec.planCode, '868');
+      expect(rec.policyTerm, '20');
+    });
+
+    test('fromSheetRow with 13 cells computes Payment Months', () {
       final record = PolicyRecord.fromSheetRow([
         '123456',
         'Aarav',
         '01-01-1990',
         '24/01/2023',
-        '914',
-        '20',
+        '914-20',
         '20',
         'Half-Yearly',
         '1000000',
@@ -87,18 +106,18 @@ void main() {
         'Family',
         '01-01-2026',
       ]);
+      expect(record.policyCodeAndTerm, '914-20');
       expect(record.paymentMonths, 'Jan, Jul');
-      expect(record.toSheetRow().length, 15);
+      expect(record.toSheetRow().length, 14);
     });
 
-    test('fromSheetRow with 15 cells round-trips', () {
+    test('fromSheetRow with 14 cells round-trips', () {
       final record = PolicyRecord.fromSheetRow([
         '123456',
         'Aarav',
         '01-01-1990',
         '',
-        '914',
-        '20',
+        '914-20',
         '20',
         'Yearly',
         '1000000',
@@ -110,8 +129,8 @@ void main() {
         'Mar, Sep',
       ]);
       expect(record.paymentMonths, 'Mar, Sep');
-      expect(record.toSheetRow().length, 15);
-      expect(record.toSheetRow()[14], 'Mar, Sep');
+      expect(record.toSheetRow().length, 14);
+      expect(record.toSheetRow()[13], 'Mar, Sep');
     });
 
     test('isEligibleInMonth ignores status and checks month key', () {
@@ -120,8 +139,7 @@ void main() {
         'Rohan',
         '',
         '15/03/2021',
-        '815',
-        '25',
+        '815-25',
         '25',
         'Quarterly',
         '500000',
@@ -134,6 +152,15 @@ void main() {
       expect(lapsed.isEligibleInMonth('Mar'), isTrue);
       expect(lapsed.isEligibleInMonth('Jun'), isTrue);
       expect(lapsed.isEligibleInMonth('Apr'), isFalse);
+    });
+
+    test('toExportRow uses Not Allocated when policyNo is empty', () {
+      const followUp = PolicyRecord(
+        policyNo: '',
+        holderName: 'Sneha',
+        policyCodeAndTerm: '914-15',
+      );
+      expect(followUp.toExportRow().first, 'Not Allocated');
     });
   });
 }

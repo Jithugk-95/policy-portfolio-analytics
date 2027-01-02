@@ -1,6 +1,6 @@
 {
-    "name": "policy_portfolio_dashboard",
-    "short_name": "policy_portfolio_dashboard",
+    "name": "Policy Portfolio Dashboard",
+    "short_name": "Policy Portfolio",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
